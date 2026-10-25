@@ -776,12 +776,26 @@ Full-frontend visual redesign. No backend, API, storage, or logic changes. Class
 1. **裁圖 script**（`scripts/build_portal_banners.py`）：自動找出原圖中間整列都是白色的分隔帶，上半存成改錯字神器、下半存成一字千金，兩張裁成一樣高（1672×459），各輸出 1672 與 836 寬的 WebP（約 100 KB／40 KB）給 `srcset`。換新原圖後重跑即可
 2. **首頁**（`frontend/src/portal/`）：標題、說明、標籤、進入按鈕都已畫在圖裡，所以整張橫幅就是一個 `<a>`，`alt` 寫應用名稱與「單人練習／多人競賽」。hover 時橫幅浮起、外圍出現跟圖中進入按鈕同色的光暈，並有一道光從左掃到右；`prefers-reduced-motion` 時關掉。舊卡片的 CSS 與兩個 SVG 圖示移除
 3. **窄螢幕**：640px 以下圖裡的說明字只剩約 6px 看不清楚，改在圖下方用文字顯示說明；寬螢幕這段文字只給螢幕閱讀器
-4. `CLAUDE.md` 補上重新產生橫幅的指令與設計說明
+4. **靜態檔 Content-Type**（`backend/main.py` 的 `register_static_mime_types()`、`backend/tests/test_static_mime.py`）：見下方「發現與修正」
+5. **文件**：`CLAUDE.md` 補上重新產生橫幅的指令與設計說明；原圖 `doc/Adventure Learning Banners_ Find and Write.png` 一起 commit，裁圖 script 要讀它
+
+### 對其他模組的影響
+
+- `register_static_mime_types()` 作用在所有靜態檔：一字千金的書法字型 `.woff2` 也從 `text/plain` 改成 `font/woff2`
+- 改錯字神器、一字千金、管理介面都沒有改動；首頁的標題區（書本圖示、「國語學習樂園」）維持原樣
 
 ### 發現與修正
 
-- **線上的 .webp 被當成 `text/plain` 送出**：Cloud Run 的 `python:3.12-slim` 容器沒有 `/etc/mime.types`，Python 3.12 內建對照表不認得 `.webp`，StaticFiles 退回 `text/plain`。一字千金的書法字型 `.woff2` 也有同樣問題，只是 Chrome 會自己判斷格式所以一直沒被發現。本機 macOS 有系統的 mime.types 所以看不出來。`main.py` 啟動時註冊這兩個副檔名，`tests/test_static_mime.py` 用只有內建對照表的 `MimeTypes` 模擬容器
-- **push 到 main 就會自動部署**：GitHub 上的 Cloud Build trigger（`rmgpgab-rightwrite-asia-east1-...`）在 push 到 `main` 時用 Dockerfile 建 image 並 `gcloud run services update --image`，只換 image、保留環境變數與 bucket 掛載。手動 `gcloud builds submit` 只在改了 `cloudbuild.yaml` 的部署設定時才需要，否則會多出重複的 revision（這次 00066～00070 都是同兩個 commit）
+- **線上的 .webp 被當成 `text/plain` 送出**
+  - 現象：線上四張橫幅的 `Content-Type` 是 `text/plain; charset=utf-8`，本機是 `image/webp`；Chrome 會自己判斷圖片格式，所以畫面看起來正常
+  - 原因：Cloud Run 的 `python:3.12-slim` 容器沒有 `/etc/mime.types`，Python 3.12 內建對照表不認得 `.webp` 與 `.woff2`，StaticFiles／FileResponse 退回 `text/plain`；macOS 有系統的 mime.types，所以本機看不出來
+  - 修正：`main.py` 啟動時註冊這兩個副檔名；測試用只有內建對照表的 `mimetypes.MimeTypes()` 模擬容器狀況
+  - 教訓：新增一種靜態檔副檔名時，部署後用 `curl -sI` 看線上回應的 `Content-Type`，不要只看本機。Phase 16 其實已記下 `.woff2` 的同一個問題，但一直沒處理
+- **push 到 main 就會自動部署**
+  - 現象：手動 `gcloud builds submit` 之後 revision 從 00065 跳到 00067，下一次又跳到 00070，同一個 commit 部署了好幾次
+  - 原因：GitHub 上有 Cloud Build trigger（`rmgpgab-rightwrite-asia-east1-...`），push 到 `main` 就用 Dockerfile 建 image 並 `gcloud run services update --image`，只換 image、保留環境變數與 bucket 掛載
+  - 修正：只改程式時 push 後等 revision 換新即可，不再手動 submit
+  - 教訓：手動 `gcloud builds submit` 只在改了 `cloudbuild.yaml` 的部署設定（環境變數、記憶體、掛載）時才需要
 
 ### 測試結果
 
@@ -799,21 +813,56 @@ Full-frontend visual redesign. No backend, API, storage, or logic changes. Class
 
 ### 完成項目
 
-1. **成語庫擴充**：《成語典》主條成語 1,664 個，其中四個字的 1,642 個收進來（遊戲畫面是四格，22 個非四字的如「小巫見大巫」不收），加上原本就有、但不是主條的 38 個（莫名其妙、狼吞虎嚥等），共 1,680 個。內建成語從 `idioms_data.py` 的 Python 清單改成 `backend/idiom_bank.json`，由 `scripts/build_idiom_bank.py` 從 xlsx＋難度與錯字標註產生
+1. **成語庫擴充**：《成語典》主條成語 1,664 個，其中四個字的 1,642 個收進來（遊戲畫面是四格，22 個非四字的如「小巫見大巫」不收），加上原本就有、但不是主條的 38 個（莫名其妙、狼吞虎嚥等），共 1,680 個。內建成語從 `backend/idioms_data.py` 的 Python 清單改成 `backend/idiom_bank.json`（一筆一行），由 `scripts/build_idiom_bank.py` 從 `doc/dict_idioms_2020_20260929.xlsx`＋難度與錯字標註產生；後面的標註檔可以只蓋過部分欄位，方便用小的修正檔改錯字
 2. **難度判斷**：分 8 批交給 AI 判斷，參考兩個客觀訊號：成語是否出現在專案的國小課本資料（175 個）、字是否在國小課本生字裡。結果一般常用 1,052、進階 619、不出題 9（血流漂杵、殺人如麻、殺人越貨、水性楊花、坐懷不亂、拈花惹草、金屋藏嬌、尋花問柳、酒池肉林）。出現在國小課本的成語一律算一般常用
 3. **錯字**：優先用《成語典》「形音辨誤」明寫「不可／不宜寫作」的字（208 個成語有這項說明）；其次是同音而且字形相近的字。替換後如果是《成語典》收錄的寫法（主條、非主條、參考詞語）就不能當錯字，除非形音辨誤明寫不宜（例如「按步就班」「大廷廣眾」仍可當錯字）
 4. **解釋**：照錄《成語典》「用法說明-語義說明」的第一個義項；原本就有的 142 個沿用自己寫的白話解釋
 5. **授權**：教育部國語辭典公眾授權網載明《成語典》採「創用CC 姓名標示-禁止改作 3.0 臺灣」，可重製散布但要標出處、不能改原文。出處標在一字千金首頁頁尾與成語題庫頁
-6. **老師選難度**：大廳與「再來一輪」前各有「一般常用／進階」選項，`start` 訊息帶 `level`，出題只從該難度挑；不夠一輪時用另一個難度補，不出題的永遠不出。狀態列顯示這一輪的難度
-7. **管理介面成語題庫**：依難度篩選、逐筆調整難度（含不出題）、新增自訂成語時選難度。調整存在 `/data/idiom_levels.json`，重新產生 `idiom_bank.json` 不會蓋掉
-8. **書法字型拆成兩檔**：一般常用成語＋介面文字 1,653 字（1.1MB）與其餘 574 字（420KB），`calligraphy-font.css` 用 `unicode-range` 讓瀏覽器只在需要時下載補充檔；只在一字千金預先下載
+6. **老師選難度**（`frontend/src/yzqj/HostView.tsx`、新增 `frontend/src/yzqj/components/LevelPicker.tsx`、`backend/yzqj.py` 的 `Game.start`／`pick_round_questions`）：大廳與「再來一輪」前各有「一般常用／進階」選項，`start` 訊息帶 `level`，出題只從該難度挑；不夠一輪時用另一個難度補，不出題的永遠不出。狀態列顯示這一輪的難度
+7. **管理介面成語題庫**（`frontend/src/yzqj/IdiomsView.tsx`、`backend/idioms_data.py` 的 `set_level`）：依難度篩選、逐筆調整難度（含不出題）、新增自訂成語時選難度。調整存在 `/data/idiom_levels.json`，跟預設值相同時自動拿掉；重新產生 `idiom_bank.json` 不會蓋掉
+8. **書法字型拆成兩檔**（`scripts/build_calligraphy_font.py` 產生 `frontend/public/fonts/ARPLUKaiTW-yzqj.woff2`、`ARPLUKaiTW-yzqj-ext.woff2` 與 `frontend/src/yzqj/calligraphy-font.css`）：一般常用成語＋介面文字 1,653 字（1.1MB）與其餘 574 字（420KB），用 `unicode-range` 讓瀏覽器只在需要時下載補充檔。`frontend/index.html` 的全域 preload 拿掉，改由 `frontend/src/main.tsx` 只在一字千金加上
+9. **出處標示**：`frontend/src/yzqj/Landing.tsx` 頁尾、成語題庫頁說明文字
+10. **API 變更**（`backend/yzqj.py`）
+    - 新增 `PUT /api/yzqj/idioms/{idiom}/level`（管理員）：body `{level}`，可設 common／advanced／hidden；找不到成語 404、難度不合法 422
+    - `GET /api/yzqj/meta`：`idiom_count` 改成只算可出題的（一般常用＋進階），新增 `level_counts`
+    - `GET /api/yzqj/idioms`：每筆多 `level`、`meaning_source`（moe／curated／custom），回應多 `level_counts`
+    - `POST /api/yzqj/idioms`：多收 `level`（預設 common）
+    - WebSocket 老師訊息 `{type:"start", level}`；snapshot 多 `level`
+11. **測試**：新增 `backend/tests/test_yzqj_levels.py`；`backend/tests/test_yzqj_phase17.py` 改成不依賴題庫大小（原本假設只有 142 個成語），新增自訂成語的範例改用「認真讀書」這類一定不是成語的四字詞
+
+### 對其他模組的影響
+
+- **首頁**：背景飄浮的裝飾字從書法字型改成霞鶩文楷（`frontend/src/portal/portal.css`），首頁與改錯字神器不再下載書法字型
+- **一字千金的書法字型**：學生端第一次下載量從 307KB 變成 1.1MB（只在一字千金頁面）
+- **手寫辨識的候選錯字**（`idioms_data.distractors_for`）：會加入其他成語在同一個正確字上用過的錯字。題庫變大後，每個正確字最多對應 3 種題庫錯字，候選上限是 5 個，生字表的形近字不會被擠掉
+- **出題避重**：`question_log` 的邏輯不變；題庫從 142 個變成每個難度數百個，跨賽局撞題的機會大幅降低
 
 ### 發現與修正
 
-- **原本人工挑的錯字有 4 個其實是《成語典》收錄的寫法**：走頭無路（頭通投）、言不由中、一口同聲、挺而走險（挺通鋌）。拿來當錯字等於把正確寫法當錯，換成走投無「露」、言不由「哀」（形音辨誤明寫）、「意」口同聲、鋌而走「臉」
-- **國小生字表有缺口**：`vocab_all.json` 只有部分學期，連「一」到「十」、「犬」「漏」都沒有，所以「字不在生字表」不能單獨當難度依據。判斷難字改用「課本資料裡出現過的所有字」（含課文例詞例句，3,786 字）
-- **首頁會下載 1.5MB 書法字型**：首頁背景的 8 個飄浮裝飾字指定書法字型，拆檔後兩個檔都會被抓。改用首頁本來就載入的霞鶩文楷，`index.html` 的全域 preload 也拿掉，改成只在一字千金由 `main.tsx` 加上
-- **出題的補位邏輯**：原本把兩個難度混在一起抽，選定難度的成語可能沒被抽到；改成先抽選定難度、不夠才用另一個難度補（測試 `test_hidden_never_picked_even_when_pool_is_short` 抓到）
+- **原本人工挑的錯字有 4 個其實是《成語典》收錄的寫法**
+  - 現象：走投無路→「頭」、言不由衷→「中」、異口同聲→「一」、鋌而走險→「挺」，替換後的寫法都列在《成語典》的非主條或參考詞語裡（例如「頭，通『投』」）
+  - 原因：當初人工挑錯字時只憑「學生常寫錯」，沒有對照辭典收錄的寫法
+  - 修正：換成走投無「露」、言不由「哀」（形音辨誤明寫）、「意」口同聲、鋌而走「臉」；`build_idiom_bank.py` 對所有成語（包含人工挑的）都檢查「替換後不能是收錄寫法」，形音辨誤明寫「不可／不宜寫作」的字例外
+  - 教訓：錯字要對照權威辭典的收錄寫法，否則家長一查辭典就會發現題目把對的當成錯的
+- **國小生字表有缺口**
+  - 現象：subagent 回報「一」到「十」、「犬」「漏」「扣」被列成超出國小生字
+  - 原因：`backend/vocab_all.json` 只有 114 下學期一到六年級與 115 上學期一年級，其他學期教的字都不在裡面
+  - 修正：判斷難字改用「課本資料裡出現過的所有字」（含課文例詞例句，3,786 字）；subagent 判斷難度時不把這些基本字當難字
+  - 教訓：用資料當判斷依據前，先抽查涵蓋範圍，不要只看總數
+- **首頁會下載 1.5MB 書法字型**
+  - 現象：本機 E2E 發現首頁把兩個字型檔都下載了
+  - 原因：首頁背景的 8 個飄浮裝飾字指定書法字型；以前只有一個 307KB 的檔，拆檔後這幾個字分散在兩個檔
+  - 修正：裝飾字改用首頁本來就載入的霞鶩文楷；`index.html` 的全域 preload 拿掉，只在一字千金由 `main.tsx` 加上
+  - 教訓：書法字型只給一字千金用，已寫進 `CLAUDE.md`
+- **出題的補位邏輯會漏掉選定難度的成語**
+  - 現象：測試 `test_hidden_never_picked_even_when_pool_is_short` 失敗，一般常用只剩 3 個時，有時只抽到 2 個
+  - 原因：原本把兩個難度合成一個池子隨機抽
+  - 修正：先抽選定難度，不夠才用另一個難度補（`_sample` 拆出來重用）
+  - 教訓：補位要分優先順序，「混在一起抽」不等於「不夠才補」
+- **教育部資料互相矛盾**
+  - 現象：大庭廣眾、偃旗息鼓、言簡意賅、殺身成仁、既往不咎的形音辨誤寫「不可／不宜寫作某字」，但同一個寫法又列在參考詞語；subagent 依「不能是收錄寫法」的規則避開了教育部指定的錯字
+  - 修正：形音辨誤明寫的字優先，用修正檔補回；比對規則也從「不可寫作」放寬到「不可／不宜＋寫作／寫成／作」
+  - 教訓：同一份資料的兩個欄位可能衝突，規則要先決定哪個欄位優先
 
 ### 字型與難字檢查
 
@@ -832,6 +881,15 @@ Full-frontend visual redesign. No backend, API, storage, or logic changes. Class
 
 ## TODO
 
+- [ ] Phase 21 follow-up — 請 Matt 看「一般常用」裡的難字清單，決定要不要改成進階（管理介面成語題庫直接改）：答案字沒出現在國小課本的 25 個（例如功虧一簣、揠苗助長）、錯字與正確字只差一筆的 19 個（未／末、己／已、穎／潁等）、錯字本身學生可能不認得的 12 個
+- [ ] Phase 21 follow-up — 一般常用占 62%，比原本預期的四成寬；若 Matt 覺得太寬，再做一輪較嚴格的校正（例如「五年級學生多數知道意思」才算一般常用）
+- [ ] Phase 21 follow-up — 觀察手寫辨識在「只差一筆」的題目（未／末、己／已）是否常誤判；若常誤判，把這些題目換一組錯字或改成進階
+- [ ] Phase 21 follow-up — 一般常用字型檔 1.1MB，若學校網路慢、學生看到楷書很晚才出現，考慮再依使用頻率切更細
+- [ ] Phase 21 follow-up — 老師新增的自訂成語若用到字型裡沒有的字，會改用霞鶩文楷顯示；要重跑 `scripts/build_calligraphy_font.py` 再部署
+- [ ] Phase 21 follow-up — `build_calligraphy_font.py` 的 `tarfile.extractall` 在 Python 3.14 會改預設行為（目前出現 DeprecationWarning），加上 `filter="data"`
+- [ ] Phase 21 note — 線上成績後台有一場驗證用的測試賽局（代碼 NFW，學生「測試小明」），可忽略
+- [ ] Phase 20 follow-up — 1280×800 的筆電上第二張橫幅的下半部要捲動才看得到；若想兩張都在第一個畫面，縮小或拿掉首頁標題區的書本圖示
+
 - [ ] Phase 19 note — 114.32.41.156 是公司網路的固定 IP，Matt 用 VPN 連進公司再存取管理介面；公司 IP 若變更，改 `cloudbuild.yaml` 的 `ADMIN_ALLOWED_IPS` 再部署，`GET /api/ip` 可確認目前的 IP
 
 - [ ] Phase 18 follow-up — 密碼只有一組且不會過期；要換就到 Secret Manager 加新版本再重新部署。若要「寄 OTP 到信箱」的動態密碼，需要接一個寄信服務
@@ -842,7 +900,7 @@ Full-frontend visual redesign. No backend, API, storage, or logic changes. Class
 - [ ] Phase 17 follow-up — 「嗚」會被讀成「鳴」（烏／鳥一橫之差）：可針對候選字差異部件做第二次確認呼叫，但要在 8 秒內；先蒐集真實學生的誤判案例再決定
 - [ ] Phase 17 follow-up — 出題紀錄 `question_log` 在 SQLite，Cloud Run 實例重啟會歸零（跨重啟就可能撞到前幾輪的題）；若在意，改存到 `/data` 的 JSON
 
-- [ ] Phase 16 follow-up — `GET /{path}` 對 `.woff2` 回 `text/plain`：在 `backend/main.py` 用 `mimetypes.add_type("font/woff2", ".woff2")` 註冊即可
+- [x] ~~Phase 16 follow-up — `GET /{path}` 對 `.woff2` 回 `text/plain`~~ — Phase 20 在 `backend/main.py` 註冊 `.woff2` 與 `.webp`
 - [ ] Phase 16 follow-up — `new-design` branch 已合併，確認無人再用後刪除本機與遠端 branch；`ccr-c7a638b9-5wbdl0` 已進 `main`，可一併刪
 
 - [ ] Phase 15 follow-up — 輪替紀錄存在 localStorage，換裝置／清瀏覽器會歸零（回到「可能跟上次撞題」）；若要跨裝置，需併入 Phase C 同步
@@ -858,7 +916,7 @@ Full-frontend visual redesign. No backend, API, storage, or logic changes. Class
 - [x] ~~Investigate `gemini-3-flash-preview` recognition quality for children's handwriting~~ — addressed in Phase 8 (Gemini now primary, 繁體-constrained prompt, tolerant parsing)
 - [x] ~~Enable Cloud Vision API on GCP project~~ — already enabled (`vision.googleapis.com`); the prior note was stale. Vision is now the fallback engine
 - [ ] Manual end-to-end check of personalization on the live site: create profile → practice → 📊 dashboard SVG trend chart
-- [ ] Pre-existing lint debt (5 errors: `ResultView.tsx` ×3, `LessonSelector.tsx` ×1 `setLessonsLoading` in effect, `ArticlePractice.tsx` ×1 unused `_drawnChar`) — not gating, clean up when convenient
+- [ ] Pre-existing lint debt（2026-10-14 共 6 個錯誤：`ResultView.tsx` ×2、`LessonSelector.tsx` ×1、`ArticlePractice.tsx` ×1 unused `_drawnChar`、`admin/UsageView.tsx` ×1、`admin/VocabView.tsx` ×1，多為 setState in effect）— not gating, clean up when convenient
 - [ ] Phase 12 follow-up — 無課次特殊單元不在練習範圍：一上南一「魔法文字」18 字、一上康軒 10 字、六下翰林 35 字（實驗室表課次為空、`build_vocab_json.py` 以 `第N課` 篩檔）。若要納入，需在 build 給它們一個虛擬課次並在 UI 標示
 - [ ] Phase 12 follow-up — 115上 共 3,300 餘新字的 `similar_wrong` 全由「同音旁字 ≥3 → 同音字」自動產生（`curated_similar_wrong.json` 只有 400 字、偏四下康軒），建議抽查幾課確認錯字候選合理，必要時擴充 curated
 - [ ] Phase 12 follow-up — 偏好刻意未記「課次範圍」（每週變動）；若老師反映想記，`Preferences` 加 `startLesson/endLesson` 並依 `total_lessons` clamp 即可
