@@ -5,12 +5,14 @@ import App from "./App.tsx";
 import Portal from "./portal/Portal.tsx";
 import YzqjApp from "./yzqj/YzqjApp.tsx";
 import AdminApp from "./admin/AdminApp.tsx";
+import CysdApp from "./cysd/CysdApp.tsx";
 
 /**
  * 依照網址決定要載入哪一個應用：
  *   /               國語學習樂園（入口）
  *   /rightwrite     改錯字神器
  *   /yzqj, /g/:code 一字千金
+ *   /cysd           成語數獨
  *   /backstage-admin  管理介面（要登入，只開放名單內的 IP）
  */
 function pickApp(pathname: string): { name: string; element: React.ReactNode } {
@@ -19,6 +21,9 @@ function pickApp(pathname: string): { name: string; element: React.ReactNode } {
   }
   if (pathname.startsWith("/yzqj") || pathname.startsWith("/g/")) {
     return { name: "yzqj", element: <YzqjApp /> };
+  }
+  if (pathname === "/cysd" || pathname.startsWith("/cysd/")) {
+    return { name: "cysd", element: <CysdApp /> };
   }
   if (pathname.startsWith("/rightwrite")) {
     return { name: "rightwrite", element: <App /> };

@@ -1,0 +1,142 @@
+{
+  "_說明": [
+    "成語數獨已經有的素材。key 是教育部《成語典》的編號，檔案放在 frontend/public/cysd/media/。",
+    "scripts/build_cysd.py 只把「列在這裡、而且檔案真的存在」的素材寫進 levels.json。",
+    "source 標「暫用」的圖片是從 NTTU-2026-3D-Game 範本複製的大學版畫風，之後產生兒童版素材時要決定沿用或重畫。"
+  ],
+  "items": {
+    "2": {
+      "idiom": "掩耳盜鈴",
+      "image": {
+        "file": "2.jpg",
+        "source": "NTTU-2026-3D-Game game/media/06.jpg（大學版畫風，暫用）"
+      }
+    },
+    "12": {
+      "idiom": "天衣無縫",
+      "image": {
+        "file": "12.jpg",
+        "source": "NTTU-2026-3D-Game game/media/10d.jpg（大學版畫風，暫用）"
+      }
+    },
+    "23": {
+      "idiom": "畫蛇添足",
+      "image": {
+        "file": "23.jpg",
+        "source": "NTTU-2026-3D-Game game/media/02.jpg（大學版畫風，暫用）"
+      }
+    },
+    "32": {
+      "idiom": "狐假虎威",
+      "image": {
+        "file": "32.jpg",
+        "source": "NTTU-2026-3D-Game game/media/03.jpg（大學版畫風，暫用）"
+      }
+    },
+    "37": {
+      "idiom": "杞人憂天",
+      "image": {
+        "file": "37.jpg",
+        "source": "NTTU-2026-3D-Game game/media/10.jpg（大學版畫風，暫用）"
+      }
+    },
+    "39": {
+      "idiom": "守株待兔",
+      "image": {
+        "file": "39.jpg",
+        "source": "NTTU-2026-3D-Game game/media/01.jpg（大學版畫風，暫用）"
+      }
+    },
+    "43": {
+      "idiom": "刻舟求劍",
+      "image": {
+        "file": "43.jpg",
+        "source": "NTTU-2026-3D-Game game/media/05.jpg（大學版畫風，暫用）"
+      }
+    },
+    "49": {
+      "idiom": "杯弓蛇影",
+      "image": {
+        "file": "49.jpg",
+        "source": "NTTU-2026-3D-Game game/media/08.jpg（大學版畫風，暫用）"
+      }
+    },
+    "89": {
+      "idiom": "自相矛盾",
+      "image": {
+        "file": "89.jpg",
+        "source": "NTTU-2026-3D-Game game/media/07.jpg（大學版畫風，暫用）"
+      }
+    },
+    "96": {
+      "idiom": "車水馬龍",
+      "image": {
+        "file": "96.jpg",
+        "source": "NTTU-2026-3D-Game game/media/11b.jpg（大學版畫風，暫用）"
+      }
+    },
+    "291": {
+      "idiom": "毛遂自薦",
+      "image": {
+        "file": "291.jpg",
+        "source": "NTTU-2026-3D-Game game/media/07b.jpg（大學版畫風，暫用）"
+      }
+    },
+    "380": {
+      "idiom": "井底之蛙",
+      "image": {
+        "file": "380.jpg",
+        "source": "NTTU-2026-3D-Game game/media/04.jpg（大學版畫風，暫用）"
+      }
+    },
+    "382": {
+      "idiom": "畫龍點睛",
+      "image": {
+        "file": "382.jpg",
+        "source": "NTTU-2026-3D-Game game/media/11.jpg（大學版畫風，暫用）"
+      }
+    },
+    "683": {
+      "idiom": "三人成虎",
+      "image": {
+        "file": "683.jpg",
+        "source": "NTTU-2026-3D-Game game/media/03b.jpg（大學版畫風，暫用）"
+      }
+    },
+    "955": {
+      "idiom": "畫餅充飢",
+      "image": {
+        "file": "955.jpg",
+        "source": "NTTU-2026-3D-Game game/media/02b.jpg（大學版畫風，暫用）"
+      }
+    },
+    "1074": {
+      "idiom": "人山人海",
+      "image": {
+        "file": "1074.jpg",
+        "source": "NTTU-2026-3D-Game game/media/10b.jpg（大學版畫風，暫用）"
+      }
+    },
+    "1211": {
+      "idiom": "如虎添翼",
+      "image": {
+        "file": "1211.jpg",
+        "source": "NTTU-2026-3D-Game game/media/02c.jpg（大學版畫風，暫用）"
+      }
+    },
+    "1714": {
+      "idiom": "破釜沉舟",
+      "image": {
+        "file": "1714.jpg",
+        "source": "NTTU-2026-3D-Game game/media/12.jpg（大學版畫風，暫用）"
+      }
+    },
+    "5433": {
+      "idiom": "目不轉睛",
+      "image": {
+        "file": "5433.jpg",
+        "source": "NTTU-2026-3D-Game game/media/11c.jpg（大學版畫風，暫用）"
+      }
+    }
+  }
+}

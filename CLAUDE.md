@@ -1,10 +1,11 @@
 # RightWrite
 
-國小國語學習工具集。同一個前後端裡有三個入口：
+國小國語學習工具集。同一個前後端裡有這些入口：
 
-- `/` **國語學習樂園** — 入口 portal，連到下面兩個應用
+- `/` **國語學習樂園** — 入口 portal，用兩張插畫橫幅連到改錯字神器和一字千金（成語數獨還沒有橫幅，首頁上沒有連到它的入口，目前要在網址列直接輸入 `/cysd` 開啟）
 - `/rightwrite` **改錯字神器** — 單人改錯字練習（康軒版 114 學年度第 2 學期等）
 - `/yzqj`、`/g/{code}` **一字千金** — 多人即時成語改錯競賽（QR Code 加入、九宮格手寫、筆跡實況轉播、排名）。細節見 `README-yzqj.md`
+- `/cysd` **成語數獨** — 單人填字遊戲。每一關有 3 個成語像填字遊戲一樣交叉排列：主角成語（這一關的主題，盤面上不預先顯示它的任何一個字）和兩個交叉成語，每個交叉成語都和盤面上另一個成語共用一格。一二、三四、五六年級各 12 關，共 108 個成語。學生填對一個成語，畫面就顯示它的答案卡（意思、故事、例句、教育部《成語典》原文）。成語數獨不呼叫後端 API：關卡資料是瀏覽器在執行時下載的靜態檔 `levels.json`，進度存在瀏覽器的 localStorage。選題表見 `docs/cysd-idioms.md`
 - `/backstage-admin` **管理介面**（要登入，且只開放 `ADMIN_ALLOWED_IPS` 名單內的 IP，其他 IP 看到 404）— 使用量儀錶板、成語題庫、成績後台、生字庫
 
 ## Development Commands
@@ -23,6 +24,11 @@ python -m pytest tests -q   # 一字千金整場流程的冒煙測試
 
 # Idiom bank (MOE 成語典 xlsx + level/wrong-char annotations → backend/idiom_bank.json)
 pip install openpyxl && python scripts/build_idiom_bank.py [annotations.json ...]
+
+# 成語數獨 levels: reads doc/dict_idioms_2020_20260929.xlsx (教育部《成語典》, already in the repo) + backend/vocab_all.json
+# + scripts/cysd_selection.json + scripts/cysd_media.json + frontend/public/cysd/media/
+# → frontend/public/cysd/levels.json + docs/cysd-idioms.md (re-run after changing any of these inputs)
+pip install openpyxl && python scripts/build_cysd.py
 
 # Calligraphy font subset (re-run after rebuilding backend/idiom_bank.json)
 pip install fonttools brotli && python scripts/build_calligraphy_font.py
@@ -67,7 +73,7 @@ docker build -t rightwrite .           # 2-stage: node:20-slim → python:3.12-s
 
 **Abuse control** (`backend/usage.py`): costly endpoints (`/api/recognize`, yzqj create/join + grading) require a signed browser session cookie `rw_sid` (issued on demand, max `SESSION_CREATE_LIMIT_PER_IP`=100 new sessions per IP per day), reject bot User-Agents (403), and enforce daily quotas per session: `RW_DAILY_LIMIT`=60 recognitions for 改錯字神器, `YZ_DAILY_LIMIT`=50 for 一字千金 (429 / result `engine=quota` with message 「今日使用已經達到免費額度的上限」). Daily stats persist as `USAGE_DIR/<YYYY-MM-DD>.json` (Taipei dates; `/data/usage` on Cloud Run).
 
-**Frontend routing**: `frontend/src/main.tsx` picks the app by pathname (portal / rightwrite / yzqj / admin);
+**Frontend routing**: `frontend/src/main.tsx` picks the app by pathname (portal / rightwrite / yzqj / cysd / admin);
 一字千金 has its own tiny history-API router in `src/yzqj/router.ts`.
 
 **Dev proxy**: Vite proxies `/api` and `/ws` to `localhost:8000`. In production, both served from same origin on :8080.
@@ -85,6 +91,24 @@ docker build -t rightwrite .           # 2-stage: node:20-slim → python:3.12-s
 **Game state** (backend/yzqj.py): all live games are in-process memory (`GAMES` dict) with asyncio timers; results and a `question_log` are persisted to SQLite (`backend/yzqj_store.py`, path `YZQJ_DB_PATH`). Deploy as a single instance. Question picking avoids idioms from the last 6 rounds across games and never repeats within a game.
 
 **Idiom bank** (backend/idioms_data.py): built-in `IDIOMS` loaded from `backend/idiom_bank.json` (1,680 idioms: the 4-char main entries of 教育部《成語典》 + 38 older hand-written ones) plus custom entries in a JSON file (`YZQJ_IDIOMS_PATH`); `all_idioms()` merges both and applies admin level overrides from `idiom_levels.json` in the same folder. Each idiom has `level`: `common` 一般常用 / `advanced` 進階 / `hidden` 不出題; the host picks common or advanced before each round (`{type:"start", level}`), and `pick_questions` only draws that level. In production both JSON files live on a Cloud Storage volume mounted at `/data` (see cloudbuild.yaml). 《成語典》 is CC BY-ND 3.0 TW: meanings are quoted verbatim (first sense only) and must not be rewritten; attribution is on the 一字千金 landing footer and the idiom admin page.
+
+**成語數獨** (`frontend/src/cysd/`, `scripts/build_cysd.py`): levels are generated, not hand-edited. Re-run the script after changing any input file. Data flow (arrows point from what the script reads to what it writes; ⇢ = the browser fetches the file at runtime):
+
+```
+doc/dict_idioms_2020_20260929.xlsx  (教育部《成語典》 entries; fields merged verbatim)
+backend/vocab_all.json              (which grade teaches each character)
+scripts/cysd_selection.json         (bands, levels, our own explain / example / story)
+scripts/cysd_media.json             (which media files to include)
+frontend/public/cysd/media/         (the <編號>.jpg / .mp3 files)
+        │
+        ▼
+scripts/build_cysd.py               (merges fields, lays out crossings, checks characters)
+        │
+        ├──▶ frontend/public/cysd/levels.json  ⇢  fetched by frontend/src/cysd/CysdApp.tsx
+        └──▶ docs/cysd-idioms.md               (selection table for review)
+```
+
+`scripts/cysd_selection.json` holds the bands, levels (first word = main idiom) and our own kid-friendly text (`explain`, `example`, `story`); the script merges MOE fields verbatim (CC BY-ND, shown under「教育部《成語典》怎麼說」), lays out crossings with the rules below, ported from `build_layout` in `tools/build.py` of Matt's earlier idiom sudoku (a 國立臺東大學 course demo, not in this repo; it only exists on Matt's machine at `~/labs/NTTU-2026-3D-Game`): the first idiom goes across, each later idiom crosses an idiom already on the board at a shared character, idioms in the same direction never overlap, any two side-by-side cells belong to the same across idiom and any two stacked cells to the same down idiom, and the smallest board wins. Added here: the crossing character must have the same zhuyin in both idioms, and the board is at most 6×6. The script then checks: each idiom is used once; every character in a 一二年級 idiom is taught by grade 2 according to `vocab_all.json` (一～十 and 犬 count as grade 1 via `FIRST_GRADE_EXTRA` in `build_cysd.py`, because the word lists skip the 注音 weeks); every character in 三四 and 五六年級 idioms is taught by grade 6, except that a main idiom whose entry in `cysd_selection.json` sets `rare_chars_ok` (the reason) skips this check — only that idiom, not the whole level. Output `frontend/public/cysd/levels.json` is fetched at runtime (not bundled). Media live in `frontend/public/cysd/media/<編號>.jpg|mp3`, where 編號 is the entry number in the 教育部《成語典》 xlsx (column 編號, also the `ID` in `https://dict.idioms.moe.edu.tw/idiomView.jsp?ID=`), and are listed in `scripts/cysd_media.json`; only listed files that exist get into levels.json. Zhuyin sits to the right of each char in its own flex column (`Zhuyin.tsx`), no ruby / absolute positioning. Puzzle logic is the pure reducer in `engine.ts` (vitest in `src/cysd/__tests__`). `?band=mid&level=3` opens a level directly.
 
 **Calligraphy font**: subsets of AR PL UKai TW containing only idiom characters, split in two: `ARPLUKaiTW-yzqj.woff2` (common-level idioms + UI text, ~1.1MB, preloaded only on 一字千金 pages) and `ARPLUKaiTW-yzqj-ext.woff2` (the rest, ~420KB). The generated `frontend/src/yzqj/calligraphy-font.css` declares both with `unicode-range`, so the browser fetches the ext file only when such a character appears. Don't use this font family outside 一字千金 (the portal would download 1MB+ for decoration). Regenerate with `scripts/build_calligraphy_font.py` whenever `backend/idiom_bank.json` changes.
 
@@ -113,7 +137,7 @@ When generating or modifying frontend UI, always follow these principles:
 
 **Backgrounds**: Create atmosphere with layered gradients, geometric patterns (polka dots, waves), and contextual decorative elements. Never default to flat solid colors.
 
-**Kid-Friendly Design**: This is for elementary school children (國小四年級). Use:
+**Kid-Friendly Design**: This is for elementary school children (國小一到六年級；成語數獨分一二、三四、五六年級三組). Use:
 - Large, readable text with generous spacing
 - Playful SVG illustrations (happy characters, stars, pencils, books)
 - Rounded, bubbly shapes
