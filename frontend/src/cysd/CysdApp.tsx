@@ -56,6 +56,8 @@ export default function CysdApp() {
   const [saved, setSaved] = useState<Saved>(loadSaved);
   /** 「換一個盤面」或「再玩一次」時加一，讓 Game 重新開始 */
   const [round, setRound] = useState(0);
+  /** 正在重玩的關卡：已經解開的關卡按「換一個盤面」後，要出新的題目，而不是直接擺出答案。換關或換年段時清掉 */
+  const [replaying, setReplaying] = useState<string | null>(null);
 
   useEffect(() => {
     document.title = "成語數獨 · 國語學習樂園";
@@ -91,6 +93,7 @@ export default function CysdApp() {
   const goLevel = (i: number) => {
     if (!band) return;
     update((s) => ({ ...s, current: { ...s.current, [band.id]: i } }));
+    setReplaying(null);
     setRound((r) => r + 1);
   };
 
@@ -126,6 +129,7 @@ export default function CysdApp() {
             aria-pressed={b.id === band.id}
             onClick={() => {
               update((s) => ({ ...s, band: b.id }));
+              setReplaying(null);
               setRound((r) => r + 1);
             }}
           >
@@ -167,7 +171,7 @@ export default function CysdApp() {
         level={level}
         index={levelIndex}
         variant={variant}
-        alreadySolved={!!saved.solved[level.id]}
+        alreadySolved={!!saved.solved[level.id] && replaying !== level.id}
         record={saved.solved[level.id]}
         zhuyin={zhuyin}
         hasNext={levelIndex + 1 < band.levels.length}
@@ -181,6 +185,7 @@ export default function CysdApp() {
         }}
         onNewBoard={() => {
           update((s) => ({ ...s, variants: { ...s.variants, [level.id]: variant + 1 } }));
+          setReplaying(level.id);
           setRound((r) => r + 1);
         }}
       />
