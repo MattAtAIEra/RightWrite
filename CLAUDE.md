@@ -2,11 +2,11 @@
 
 國小國語學習工具集。同一個前後端裡有這些入口：
 
-- `/` **國語學習樂園** — 入口 portal，用兩張插畫橫幅連到改錯字神器和一字千金（成語數獨還沒有橫幅，首頁上沒有連到它的入口，目前要在網址列直接輸入 `/cysd` 開啟）
+- `/` **國語學習樂園** — 首頁（portal）為每個工具顯示一張插畫橫幅，整張橫幅就是進入該工具的連結；手機版（寬度 ≤640px）改用只裁出人物的 5:4 插圖，文字排在插圖下方。成語數獨的橫幅圖還沒產生，產生前首頁沒有它的入口，要在網址列直接輸入 `/cysd` 開啟
 - `/rightwrite` **改錯字神器** — 單人改錯字練習（康軒版 114 學年度第 2 學期等）
 - `/yzqj`、`/g/{code}` **一字千金** — 多人即時成語改錯競賽（QR Code 加入、九宮格手寫、筆跡實況轉播、排名）。細節見 `README-yzqj.md`
-- `/cysd` **成語數獨** — 單人填字遊戲。每一關有 3 個成語像填字遊戲一樣交叉排列：主角成語（這一關的主題，盤面上不預先顯示它的任何一個字）和兩個交叉成語，每個交叉成語都和盤面上另一個成語共用一格。分一二、三四、五六年級與「全區」（教育部《成語典》所有四字主條成語，只排除仇恨、情色、詆毀三類，大人也能玩），關卡由程式自動分組。學生填對一個成語，畫面就顯示它的答案卡（白話解釋、例句、情境圖、朗讀、教育部《成語典》原文）。不呼叫後端 API：關卡資料是 `frontend/public/cysd/` 的靜態檔，進度存在瀏覽器的 localStorage。選題摘要見 `docs/cysd-idioms.md`，每個成語的明細見 `docs/cysd-idioms.csv`
-- `/backstage-admin` **管理介面**（要登入，且只開放 `ADMIN_ALLOWED_IPS` 名單內的 IP，其他 IP 看到 404）— 使用量儀錶板、成語題庫、成績後台、生字庫
+- `/cysd` **成語數獨** — 單人填字遊戲。每一關通常有 3 個成語像填字遊戲一樣交叉排列；自動分組時，剩下的成語可能被加進某一關，讓這一關變成 4 個成語。其中一個是主角成語（這一關的主題，盤面上不預先顯示它的任何一個字；人工挑選的關卡是清單第一個，自動分組的關卡是常見程度最高、有典故的那一個），其他是交叉成語。成語數獨把關卡分成四區：一二年級、三四年級、五六年級，以及「全區」（收錄教育部《成語典》所有四字主條成語，只排除被標為仇恨、情色、詆毀的成語，大人也能玩）。三個國小年段的前 12 關是人工挑選的，其餘關卡由 `scripts/build_cysd.py` 自動分組產生；找不到交叉位置的成語不會排進那一區的關卡。學生填對一個成語，畫面就顯示它的答案卡：白話解釋、例句、朗讀、教育部《成語典》原文；國小三個年段的成語另外有情境圖，只出現在全區的成語沒有。成語數獨的前端不呼叫後端 API：關卡資料是 `frontend/public/cysd/` 裡的靜態檔，由瀏覽器直接下載；學生的進度存在瀏覽器的 localStorage。選題摘要見 `docs/cysd-idioms.md`，每個成語的明細見 `docs/cysd-idioms.csv`
+- `/backstage-admin` **管理介面**（要先登入。`ADMIN_ALLOWED_IPS` 有設定時，只有名單內的 IP 能開啟這個頁面和管理 API，其他 IP 送出的連線會收到 404；名單留空時不限制 IP）— 使用量儀錶板、成語題庫、成績後台、生字庫
 
 ## Development Commands
 
@@ -20,7 +20,7 @@ npm run lint         # ESLint
 # Backend (FastAPI)
 cd backend && pip install -r requirements.txt
 uvicorn main:app --reload   # Dev server on :8000
-python -m pytest tests -q   # 一字千金整場流程的冒煙測試
+python -m pytest tests -q   # 一字千金的 smoke test：把一整場遊戲從開始跑到結束，確認流程沒有壞掉
 
 # Idiom bank (MOE 成語典 xlsx + level/wrong-char annotations → backend/idiom_bank.json)
 pip install openpyxl && python scripts/build_idiom_bank.py [annotations.json ...]
@@ -46,9 +46,9 @@ docker build -t rightwrite .           # 2-stage: node:20-slim → python:3.12-s
 
 **Stack**: React 19 + TypeScript / FastAPI + Uvicorn / Google Cloud Vision API
 
-**3-stage user flow**: select (lesson range) → practice (find wrong chars + handwrite corrections) → result (accuracy summary)
+**3-stage user flow (改錯字神器)**: select (lesson range) → practice (find wrong chars + handwrite corrections) → result (accuracy summary)
 
-**API endpoints** (backend/main.py):
+**改錯字神器 API endpoints** (backend/main.py):
 - `GET /api/lessons` — lesson metadata
 - `POST /api/generate` — generate article with intentional wrong characters
 - `POST /api/recognize` — handwriting recognition via Vision API (fallback to dummy)
@@ -120,7 +120,7 @@ scripts/cysd_media.py  reads the pages above → calls Gemini → frontend/publi
 
 **Calligraphy font**: subsets of AR PL UKai TW containing only idiom characters, split in two: `ARPLUKaiTW-yzqj.woff2` (common-level idioms + UI text, ~1.1MB, preloaded only on 一字千金 pages) and `ARPLUKaiTW-yzqj-ext.woff2` (the rest, ~420KB). The generated `frontend/src/yzqj/calligraphy-font.css` declares both with `unicode-range`, so the browser fetches the ext file only when such a character appears. Don't use this font family outside 一字千金 (the portal would download 1MB+ for decoration). Regenerate with `scripts/build_calligraphy_font.py` whenever `backend/idiom_bank.json` changes.
 
-**Portal banners**: the `/` portal shows two stacked illustrated banners (改錯字神器 on top, 一字千金 below); title, description, tags and the 進入 button are painted into the images, so each whole banner is one link. `scripts/build_portal_banners.py` finds the white separator in the source PNG, splits it, and writes 1672w/836w WebP for `srcset`. Below 640px the in-image description is too small to read, so `.portal-banner-caption` shows it as text under the image (screen-reader-only on wider screens).
+**Portal banners**: the `/` portal shows one illustrated banner per app (改錯字神器, 一字千金, and 成語數獨 once its art exists); each whole banner is one link. Desktop (≥641px) shows a 3.64:1 illustration with title, description, tags and the 進入 button painted in, and the HTML text is screen-reader-only. Phones (≤640px) get a `<picture>` source with a 5:4 crop of just the character, and the same text laid out in HTML below it (readable at 360px). `scripts/build_portal_banners.py` splits `doc/Adventure Learning Banners_ Find and Write.png` (and `doc/portal-banner-cysd.png` if present) into `<name>-1672.webp`, `-836.webp` and `-mobile.webp` (crop boxes in `MOBILE_CROP`). `Portal.tsx` shows a banner only when all three files exist, so the 成語數獨 entry stays hidden until its art is generated with `scripts/gen_portal_banner.py` (Gemini; previews prompt and cost unless `--yes`). The painted text must match `APPS` in `Portal.tsx` and `TEXTS` in `gen_portal_banner.py`.
 
 **Environment variables**:
 - `GOOGLE_APPLICATION_CREDENTIALS` — path to GCP service account JSON (for Vision API)
@@ -145,7 +145,7 @@ When generating or modifying frontend UI, always follow these principles:
 
 **Backgrounds**: Create atmosphere with layered gradients, geometric patterns (polka dots, waves), and contextual decorative elements. Never default to flat solid colors.
 
-**Kid-Friendly Design**: This is for elementary school children (國小一到六年級；成語數獨分一二、三四、五六年級三組). Use:
+**Kid-Friendly Design**: This is for elementary school children (國小一到六年級；成語數獨分一二、三四、五六年級三組，另有大人也能玩的「全區」). Use:
 - Large, readable text with generous spacing
 - Playful SVG illustrations (happy characters, stars, pencils, books)
 - Rounded, bubbly shapes

@@ -107,9 +107,34 @@ body[data-app="portal"] #root {
   transition: transform 0.35s var(--ease), box-shadow 0.35s var(--ease);
 }
 
-/* 光暈顏色跟圖裡「進入」按鈕一致 */
-.portal-banner.tone-coral { --glow: rgba(226, 84, 58, 0.32); }
-.portal-banner.tone-teal { --glow: rgba(31, 150, 150, 0.32); }
+/* 每張橫幅的主色跟圖裡「進入」按鈕一致：光暈、手機版的標籤與按鈕都用它。
+   --tone、--tone-bright 上的白色大字對比 ≥ 3:1，--tone-deep 上的白色小字對比 ≥ 4.5:1 */
+.portal-banner.tone-coral {
+  --glow: rgba(226, 84, 58, 0.32);
+  --tone: #d24e36;
+  --tone-bright: #e8643f;
+  --tone-deep: #b8402a;
+  --tone-line: rgba(210, 78, 54, 0.45);
+}
+.portal-banner.tone-teal {
+  --glow: rgba(31, 150, 150, 0.32);
+  --tone: #1f8f8c;
+  --tone-bright: #27a09b;
+  --tone-deep: #17777a;
+  --tone-line: rgba(31, 143, 140, 0.45);
+}
+.portal-banner.tone-gold {
+  --glow: rgba(196, 146, 52, 0.36);
+  --tone: #a07020;
+  --tone-bright: #b8862e;
+  --tone-deep: var(--gold-deep);
+  --tone-line: rgba(179, 133, 47, 0.5);
+}
+
+.portal-banner picture {
+  display: block;
+  overflow: hidden;
+}
 
 .portal-banner img {
   display: block;
@@ -151,8 +176,8 @@ body[data-app="portal"] #root {
   outline-offset: 4px;
 }
 
-/* 寬螢幕：圖裡的說明字夠大，文字只留給螢幕閱讀器 */
-.portal-banner-caption {
+/* 寬螢幕：標題、說明、標籤都畫在圖裡，HTML 文字只留給螢幕閱讀器 */
+.portal-banner-body {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -169,26 +194,108 @@ body[data-app="portal"] #root {
   padding-top: 32px;
 }
 
-/* 窄螢幕：橫幅縮小後圖裡的說明字看不清楚，改在圖下方用文字顯示 */
+/* 手機：<picture> 換成只有人物的 5:4 插圖（640 要和 Portal.tsx 的 <source media> 一致），
+   圖裡的字縮小後看不清楚，標題、說明、標籤和「進入」按鈕改用 HTML 排在圖下方 */
 @media (max-width: 640px) {
-  .portal-banners { gap: 16px; padding-top: 18px; }
-  .portal-banner { border-radius: 16px; }
-  .portal-banner-caption {
+  .portal-banners { gap: 20px; padding-top: 18px; }
+  .portal-banner { border-radius: 20px; }
+
+  .portal-banner img {
+    aspect-ratio: 5 / 4;
+    object-fit: cover;
+  }
+
+  .portal-banner-body {
     position: static;
     width: auto;
     height: auto;
     overflow: visible;
     clip-path: none;
     white-space: normal;
-    padding: 10px 14px 12px;
-    font-size: 0.95rem;
-    line-height: 1.6;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px 16px;
+    background: linear-gradient(180deg, #fffdf8 0%, var(--card) 100%);
+  }
+
+  .portal-banner-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+  }
+
+  .portal-banner-title {
+    font-family: var(--font-body);
+    font-weight: 700;
+    font-size: 1.95rem;
+    line-height: 1.25;
+    letter-spacing: 0.08em;
+    color: var(--ink);
+  }
+
+  .portal-banner-tag {
+    padding: 3px 12px;
+    border-radius: 999px;
+    background: var(--tone-deep);
+    color: #fffdf8;
+    font-family: var(--font-display);
+    font-size: 0.9rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+  }
+
+  .portal-banner-desc {
+    font-size: 1.08rem;
+    line-height: 1.7;
     color: var(--ink-soft);
+  }
+
+  .portal-banner-tags {
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .portal-banner-tags li {
+    padding: 2px 12px;
+    border: 1.5px dashed var(--tone-line);
+    border-radius: 999px;
+    background: #fffaf0;
+    font-size: 0.92rem;
+    color: var(--ink);
+  }
+
+  /* 和圖裡的膠囊按鈕一樣：有光澤、底下一道深色邊，看起來按得下去 */
+  .portal-banner-go {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 52px;
+    margin-top: 4px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, var(--tone-bright) 0%, var(--tone) 100%);
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.3), 0 4px 0 var(--tone-deep), 0 8px 16px var(--glow);
+    color: #fff;
+    font-family: var(--font-display);
+    font-size: 1.3rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-shadow: 0 1px 1px rgba(0, 0, 0, 0.2);
+    transition: transform 0.2s var(--ease), box-shadow 0.2s var(--ease);
+  }
+
+  .portal-banner:active .portal-banner-go {
+    transform: translateY(3px);
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.3), 0 1px 0 var(--tone-deep), 0 4px 10px var(--glow);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .portal-banner,
-  .portal-banner img { animation: none; transition: none; }
+  .portal-banner img,
+  .portal-banner-go { animation: none; transition: none; }
   .portal-banner::after { display: none; }
 }
