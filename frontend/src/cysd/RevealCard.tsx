@@ -68,7 +68,11 @@ export default function RevealCard({ word, levelDone, stamp, solved, hints, hasN
 
       <section className="cz-block">
         <h3>意思</h3>
-        <p>{word.explain}</p>
+        {word.draft ? (
+          <p className="cz-muted">白話解釋撰寫中，先看下面教育部《成語典》的解釋。</p>
+        ) : (
+          <p>{word.explain}</p>
+        )}
       </section>
       {word.story && (
         <section className="cz-block">
@@ -76,12 +80,14 @@ export default function RevealCard({ word, levelDone, stamp, solved, hints, hasN
           <p className="cz-story">{word.story}</p>
         </section>
       )}
-      <section className="cz-block">
-        <h3>例句</h3>
-        <p>{word.example}</p>
-      </section>
+      {word.example && (
+        <section className="cz-block">
+          <h3>例句</h3>
+          <p>{word.example}</p>
+        </section>
+      )}
 
-      <details className="cz-more">
+      <details className="cz-more" open={word.draft}>
         <summary>教育部《成語典》怎麼說</summary>
         <dl className="cz-moe">
           <dt>釋義</dt>
@@ -145,10 +151,12 @@ export default function RevealCard({ word, levelDone, stamp, solved, hints, hasN
           ，原文照錄。
         </p>
       </details>
-      <details className="cz-more">
-        <summary>朗讀稿</summary>
-        <p>{word.narration}</p>
-      </details>
+      {word.narration && (
+        <details className="cz-more">
+          <summary>朗讀稿</summary>
+          <p>{word.narration}</p>
+        </details>
+      )}
 
       {solved && hints > 0 && <p className="cz-muted">這一關用了 {hints} 次「填一格」。</p>}
       {solved ? (

@@ -292,7 +292,7 @@ export default function Game(props: Props) {
                         </span>
                       )}
                     </span>
-                    <span className="cz-clue-text">{solved ? w.explain : `線索：${w.clue}`}</span>
+                    <span className="cz-clue-text">{solved ? w.explain || w.clue : `線索：${w.clue}`}</span>
                   </button>
                 </li>
               );

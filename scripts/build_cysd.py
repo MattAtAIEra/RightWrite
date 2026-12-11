@@ -22,6 +22,8 @@
 """
 from __future__ import annotations
 
+import csv
+import hashlib
 import json
 import re
 import sys
@@ -34,11 +36,28 @@ ROOT = Path(__file__).resolve().parent.parent
 EXCEL = ROOT / "doc" / "dict_idioms_2020_20260929.xlsx"
 VOCAB = ROOT / "backend" / "vocab_all.json"
 SELECTION = ROOT / "scripts" / "cysd_selection.json"
+CLASSIFICATION = ROOT / "scripts" / "cysd_classification.json"
+TEXTS = ROOT / "scripts" / "cysd_texts.json"
 MEDIA_MANIFEST = ROOT / "scripts" / "cysd_media.json"
 PUBLIC_DIR = ROOT / "frontend" / "public" / "cysd"
 MEDIA_DIR = PUBLIC_DIR / "media"
-OUT_DATA = PUBLIC_DIR / "levels.json"
+MEDIA_URL = "/cysd/media/"
 OUT_REVIEW = ROOT / "docs" / "cysd-idioms.md"
+OUT_TABLE = ROOT / "docs" / "cysd-idioms.csv"
+
+# 素材：模型、聲音、畫風都算進內容 hash，任何一項改了，scripts/cysd_media.py 會重做受影響的素材
+TTS_MODEL = "gemini-3.8-flash-tts"
+TTS_LANGUAGE = "cmn-TW"
+TTS_VOICE = "Sulafat"   # 整批配音前先請 Matt 試聽選定（全域規則）
+IMAGE_MODEL = "gemini-3.1-flash-image"
+IMAGE_ASPECT = "4:3"
+IMAGE_STYLE = ("畫風：溫暖柔和的水彩兒童繪本插畫，線條圓潤、色彩明亮清新，適合國小學生。橫幅構圖，人物表情清楚。"
+               "畫面中不要出現任何文字、字母、數字、印章或簽名。")
+
+PAGE_SIZE = 24      # 關卡列一頁 24 關（桌機 12 欄 × 2 列），每頁一個 JSON 檔，切換頁面時才下載
+MIN_FAMILIAR = 2       # 國小年段只收「偶爾看到」以上的成語；少見的只放全區
+LOW_MAX_AGE = 3        # 一二年級：看得懂的年級 ≤ 3，字都在二年級以前教過（注音開著，三年級懂的成語也讀得來）
+HIGH_MIN_FAMILIAR = 3  # 五六年級只收很常見的成語，國小三個年段合計約 880 個（情境圖的數量）
 
 MAX_SIDE = 6  # 盤面最多 6×6：手機寬 360px 時一格還有 50px 左右，小朋友的手指點得到
 # 生字表從一上第 1 課開始，但一上前十週教注音，一～十、犬這些字沒有列在生字表裡（memory：生字表有缺口）
@@ -174,6 +193,13 @@ def bounds(placed) -> tuple[int, int, int, int]:
     return min(p[0] for p in cells), max(p[0] for p in cells), min(p[1] for p in cells), max(p[1] for p in cells)
 
 
+def try_layout(words: list[str], zhuyin: dict[str, list[str]]) -> list[dict] | None:
+    try:
+        return build_layout(words, zhuyin)
+    except ValueError:
+        return None
+
+
 def build_layout(words: list[str], zhuyin: dict[str, list[str]]) -> list[dict]:
     """第一個成語橫放；之後每個成語找一個已經在盤面上的成語，用共同的字垂直交叉。
     有好幾種放法時選盤面最小的（先比長邊，再比面積），結果固定、每次執行都一樣。"""
@@ -241,31 +267,138 @@ def pick_decoys(words: list[dict], count: int, moe: Moe, common: set[str], first
     return picked
 
 
-# ---------------------------------------------------------------- 組合與檢查
+# ---------------------------------------------------------------- 分年段與自動分組
+
+def load_json(path: Path, default):
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
+
+
+def merged_texts(selection: dict) -> dict:
+    """cysd_texts.json 和 cysd_selection.json 的 idioms 逐欄合併（手挑的 108 個成語，解釋在 selection、畫面描述在 texts）。"""
+    texts = {n: dict(t) for n, t in load_json(TEXTS, {}).items()}
+    for n, t in selection.get("idioms", {}).items():
+        texts[n] = {**texts.get(n, {}), **t}
+    return texts
+
+
+def band_of(label: dict, grade: int) -> str | None:
+    """依分類標籤和字的年級決定國小年段；None 表示只放全區。
+    age 是「幾年級的小朋友聽一兩句白話解釋就懂、也會碰到」，familiar 是常見程度（1 少見、3 很常見）。
+    - 一二年級：age ≤ LOW_MAX_AGE，而且四個字都在二年級以前教過
+    - 三四年級：age ≤ 4（字超過二年級的低年級成語也放這裡），字都在國小生字表裡
+    - 五六年級：age ≤ 6、familiar ≥ HIGH_MIN_FAMILIAR，字都在國小生字表裡
+    分類檔裡寫了 band 的，以人工指定為準。"""
+    if label.get("band"):
+        return None if label["band"] == ALL_BAND else label["band"]
+    if label["familiar"] < MIN_FAMILIAR or grade > 6:
+        return None
+    if label["age"] <= LOW_MAX_AGE and grade <= 2:
+        return "low"
+    if label["age"] <= 4:
+        return "mid"
+    if label["age"] <= 6 and label["familiar"] >= HIGH_MIN_FAMILIAR:
+        return "high"
+    return None
+
+
+ALL_BAND = "all"
+
+
+def partition(pool: list[str], zhuyin: dict[str, list[str]], priority, cap_y: int = 15,
+              cap_z: int = 25) -> tuple[list[list[str]], list[str]]:
+    """把 pool 的成語分成一關 3 個，每個成語只用一次。
+    先處理交叉對象最少的成語（最難排的先排），主角成語選 priority 最高的那一個。
+    排不進三人組的，試著當某一關的第 4 個成語；還是排不進就回報，不放進任何一關。"""
+    unplaced = set(pool)
+    by_char: dict[str, set[str]] = defaultdict(set)
+    for w in unplaced:
+        for ch in set(w):
+            by_char[ch].add(w)
+
+    def partners(w: str) -> set[str]:
+        return set().union(*(by_char[c] for c in set(w))) - {w}
+
+    degree = {w: len(partners(w)) for w in unplaced}
+    order_key = lambda w: (degree[w], -priority(w), w)  # noqa: E731
+    levels: list[list[str]] = []
+    for x in sorted(unplaced, key=order_key):
+        if x not in unplaced:
+            continue
+        near = partners(x) & unplaced
+        found = None
+        for y in sorted(near, key=order_key)[:cap_y]:
+            for z in sorted(((near | partners(y)) & unplaced) - {x, y}, key=order_key)[:cap_z]:
+                trio = sorted([x, y, z], key=lambda w: (-priority(w), w))
+                for words in (trio, [trio[0], trio[2], trio[1]]):
+                    if try_layout(words, zhuyin):
+                        found = words
+                        break
+                if found:
+                    break
+            if found:
+                break
+        if found:
+            levels.append(found)
+            unplaced -= set(found)
+    left = []
+    for x in sorted(unplaced):
+        for lv in levels:
+            if len(lv) == 3 and try_layout(lv + [x], zhuyin):
+                lv.append(x)
+                break
+        else:
+            left.append(x)
+    return levels, left
+
+
+# ---------------------------------------------------------------- 素材
 
 def load_media() -> dict:
-    if not MEDIA_MANIFEST.exists():
-        return {}
-    return json.loads(MEDIA_MANIFEST.read_text(encoding="utf-8")).get("items", {})
+    return load_json(MEDIA_MANIFEST, {}).get("items", {})
 
 
-def media_fields(word_id: str, media: dict) -> dict:
-    """只有「列在 scripts/cysd_media.json、而且檔案真的在」的素材才寫進 levels.json。"""
+def content_hash(*parts: str) -> str:
+    return hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()[:16]
+
+
+def image_prompt(idiom: str, scene: str) -> str:
+    return f"請畫一張情境圖，說明成語「{idiom}」的意思。畫面：{scene}\n{IMAGE_STYLE}"
+
+
+def audio_key(narration_text: str) -> str:
+    return content_hash(TTS_MODEL, TTS_VOICE, TTS_LANGUAGE, narration_text)
+
+
+def image_key(idiom: str, scene: str) -> str:
+    return content_hash(IMAGE_MODEL, IMAGE_ASPECT, image_prompt(idiom, scene))
+
+
+def media_fields(word_id: str, media: dict, narration_text: str, idiom: str, scene: str) -> dict:
+    """只有「列在 scripts/cysd_media.json、檔案真的在、而且是用目前的內容產生的」素材才寫進關卡資料。
+    朗讀比對朗讀稿的 hash，情境圖比對畫面描述的 hash；文字改過的成語會自動退回「沒有素材」，等重新產生。
+    從範本複製來的暫用圖（有 source、沒有 hash）照樣使用。"""
     out = {}
     entry = media.get(word_id, {})
-    for kind in ("image", "audio"):
-        file = entry.get(kind, {}).get("file")
-        if file and (MEDIA_DIR / file).exists():
-            out[kind] = f"/cysd/media/{file}"
+    audio = entry.get("audio", {})
+    if (audio.get("file") and narration_text and audio.get("hash") == audio_key(narration_text)
+            and (MEDIA_DIR / audio["file"]).exists()):
+        out["audio"] = MEDIA_URL + audio["file"]
+    image = entry.get("image", {})
+    image_current = image.get("hash") == image_key(idiom, scene) if image.get("hash") else bool(image.get("source"))
+    if image.get("file") and image_current and (MEDIA_DIR / image["file"]).exists():
+        out["image"] = MEDIA_URL + image["file"]
     return out
 
 
-def build() -> tuple[dict, list[str], dict]:
+# ---------------------------------------------------------------- 組合與檢查
+
+def build(draft: bool) -> tuple[dict, list[str], dict]:
     moe = Moe()
     first = char_first_grades()
     media = load_media()
-    selection = json.loads(SELECTION.read_text(encoding="utf-8"))
-    texts: dict = selection["idioms"]
+    selection = load_json(SELECTION, {})
+    labels: dict = load_json(CLASSIFICATION, {})
+    texts: dict = merged_texts(selection)
     problems: list[str] = []
 
     counts: Counter = Counter()
@@ -273,99 +406,142 @@ def build() -> tuple[dict, list[str], dict]:
         counts.update(set(name))
     common = {ch for ch, n in counts.items() if n >= 5}  # 在四字主條成語裡出現 5 次以上的字
 
-    # 同一個字在所有主條成語裡的讀音：用來標出「這裡念的不是最常見的音」的破音字，配音時要特別聽
+    # 同一個字在所有主條成語裡的讀音：標出「這裡念的不是最常見的音」的字，配音時要特別聽
     readings: dict[str, Counter] = defaultdict(Counter)
+    zhuyin: dict[str, list[str]] = {}
+    no_reading: list[str] = []  # 《成語典》列了兩種讀音（例如難兄難弟），拆不成四個音節，不放進遊戲
     for name in moe.main:
         try:
-            for ch, zy in zip(name, moe.zhuyin(name)):
-                readings[ch][zy] += 1
+            zhuyin[name] = moe.zhuyin(name)
         except ValueError:
+            no_reading.append(name)
             continue
+        for ch, zy in zip(name, zhuyin[name]):
+            readings[ch][zy] += 1
 
-    used: dict[str, str] = {}
-    bands_out = []
-    review: dict = {"bands": []}
+    def grade_of(name: str) -> int:
+        return max(first.get(ch, 9) for ch in name)
+
+    # ---- 每個成語放在哪裡
+    hand: dict[str, str] = {}  # 手挑關卡的成語 → 年段
     for band in selection["bands"]:
+        for level in band.get("levels", []):
+            for n in level["words"]:
+                if n in hand:
+                    problems.append(f"{n} 在手挑關卡裡出現兩次")
+                hand[n] = band["id"]
+    excluded = {n: lb for n, lb in labels.items() if lb.get("offensive", "none") != "none"}
+    for n in hand:
+        if n in excluded:
+            problems.append(f"{n} 在手挑關卡裡，但分類標成 {excluded[n]['offensive']}")
+    missing_labels = [n for n in moe.main if n not in labels and n not in hand]
+    if missing_labels and not draft:
+        problems.append(f"{len(missing_labels)} 個成語沒有分類標籤，例如：{'、'.join(missing_labels[:10])}")
+    pools: dict[str, list[str]] = defaultdict(list)
+    for n in moe.main:
+        if n in excluded or n not in zhuyin:
+            continue
+        pools[ALL_BAND].append(n)
+        band = hand.get(n) or (band_of(labels[n], grade_of(n)) if n in labels else None)
+        if band:
+            pools[band].append(n)
+
+    def priority(n: str) -> int:
+        lb = labels.get(n, {"familiar": 3})
+        return lb.get("familiar", 2) * 2 + (1 if moe.main[n]["典故說明"] else 0)
+
+    def ease(level_words: list[str]) -> tuple:
+        lbs = [labels.get(n, {"age": 3, "familiar": 3}) for n in level_words]
+        return (max(lb.get("age", 3) for lb in lbs), -min(lb.get("familiar", 3) for lb in lbs))
+
+    used_text: set[str] = set()
+    bands_out = []
+    review: dict = {"bands": [], "excluded": excluded, "unplaced": {}, "labels": labels, "no_reading": no_reading}
+    pages_out: dict[str, list] = {}
+    for band in selection["bands"]:
+        bid = band["id"]
+        hand_levels = [lv for lv in band.get("levels", [])]
+        rest = [n for n in pools[bid] if n not in {w for lv in hand_levels for w in lv["words"]}]
+        auto, left = partition(rest, zhuyin, priority)
+        auto.sort(key=ease)
+        review["unplaced"][bid] = left
+        tiers = band["auto_tiers"]
+        plan = [(lv["tier"], lv["words"], True) for lv in hand_levels]
+        plan += [(tiers[0] if i < len(auto) / 2 else tiers[-1], words, False) for i, words in enumerate(auto)]
+
         levels_out = []
-        review_band = {**{k: band[k] for k in ("id", "name", "why")}, "levels": []}
-        for index, level in enumerate(band["levels"], start=1):
-            level_id = f"{band['id']}-{index:02d}"
-            names = level["words"]
-            tier = TIERS.get(level["tier"])
-            if tier is None:
-                problems.append(f"{level_id}：tier 只能是 {'、'.join(TIERS)}")
-                continue
-            missing = [n for n in names if n not in moe.main]
-            if missing:
-                problems.append(f"{level_id}：{'、'.join(missing)} 不是《成語典》的四字主條成語")
-                continue
-            for n in names:
-                if n in used:
-                    problems.append(f"{n} 同時出現在 {used[n]} 和 {level_id}（一個成語只放在一關）")
-                used[n] = level_id
-            zhuyin = {n: moe.zhuyin(n) for n in names}
-            try:
-                placement = build_layout(names, zhuyin)
-            except ValueError as exc:
-                problems.append(f"{level_id}：{exc}")
+        review_band = {**{k: band[k] for k in ("id", "name", "why")}, "levels": [], "hand": len(hand_levels)}
+        for index, (tier_name, names, is_hand) in enumerate(plan, start=1):
+            level_id = f"{bid}-{index:03d}"
+            tier = TIERS[tier_name]
+            placement = try_layout(names, zhuyin)
+            if placement is None:
+                problems.append(f"{level_id}：{'、'.join(names)} 排不出合法的盤面")
                 continue
             words = []
             for k, spot in enumerate(placement):
                 name = spot["idiom"]
                 row = moe.main[name]
+                fields = moe.fields(name)
                 text = texts.get(name)
-                if not text or not text.get("explain") or not text.get("example"):
-                    problems.append(f"{name}：cysd_selection.json 的 idioms 裡缺少 explain 或 example")
-                    continue
-                if k == 0 and band["id"] != "low" and not text.get("story"):
-                    problems.append(f"{name}：三到六年級的主角成語要有 story（白話故事）")
-                grade = max(first.get(ch, 9) for ch in name)
-                if grade > band["max_char_grade"] and not (k == 0 and text.get("rare_chars_ok")):
+                ok = bool(text and text.get("explain") and text.get("example"))
+                if not ok and not draft:
+                    problems.append(f"{name}：缺少 explain 或 example（cysd_texts.json）")
+                text = text or {}
+                used_text.add(name)
+                grade = grade_of(name)
+                if bid != ALL_BAND and grade > band["max_char_grade"] and not (k == 0 and text.get("rare_chars_ok")):
                     problems.append(f"{name}：有字到 {grade if grade < 9 else '國中以上'} 年級才教，"
                                     f"超過{band['name']}的上限（{band['max_char_grade']} 年級）")
                 odd = [f"{ch}念{zy}" for ch, zy in zip(name, zhuyin[name])
                        if len(readings[ch]) > 1 and readings[ch].most_common(1)[0][0] != zy]
+                first_sense = fields["meanings"][0]["text"] if fields["meanings"] else fields["definition"]
+                narr = narration(name, text) if ok else ""
                 words.append({
                     "id": row["編號"],
                     "role": "main" if k == 0 else "cross",
                     "row": spot["row"], "col": spot["col"], "dir": spot["dir"],
                     "idiom": name,
                     "zhuyin": zhuyin[name],
-                    "explain": text["explain"],
-                    "clue": mask(text["explain"], name),
-                    "example": text["example"],
+                    "explain": text.get("explain", ""),
+                    "clue": mask(text["explain"] if ok else first_sense, name),
+                    "example": text.get("example", ""),
                     **({"story": text["story"]} if text.get("story") else {}),
-                    "narration": narration(name, text),
-                    "moe": moe.fields(name),
-                    **media_fields(row["編號"], media),
+                    "narration": narr,
+                    "moe": fields,
+                    **({"draft": True} if not ok else {}),
+                    **media_fields(row["編號"], media, narr, name, text.get("scene", "")),
                     "_grade": grade, "_odd": odd, "_rare": text.get("rare_chars_ok", ""),
+                    "_label": labels.get(name, {}), "_first": first_sense,
                 })
-            if len(words) != len(names):
-                continue
             rows_n = 1 + max(w["row"] + (3 if w["dir"] == "down" else 0) for w in words)
             cols_n = 1 + max(w["col"] + (3 if w["dir"] == "across" else 0) for w in words)
-            band_idioms = [n for lv in band["levels"] for n in lv["words"] if n not in names]
+            band_idioms = [n for n in pools[bid] if n not in names][:400]
             decoys = pick_decoys(words, tier["decoys"], moe, common, first, band["max_char_grade"], band_idioms)
             if len(decoys) < tier["decoys"]:
                 problems.append(f"{level_id}：挑戰關找不到 {tier['decoys']} 個合適的干擾字")
-            review_band["levels"].append({"id": level_id, "tier": level["tier"], "rows": rows_n, "cols": cols_n,
-                                          "decoys": decoys, "words": words})
+            review_band["levels"].append({"id": level_id, "tier": tier_name, "rows": rows_n, "cols": cols_n,
+                                          "decoys": decoys, "words": words, "hand": is_hand})
             levels_out.append({
-                "id": level_id, "tier": level["tier"], "givens": tier["givens"], "decoys": decoys,
+                "id": level_id, "tier": tier_name, "givens": tier["givens"], "decoys": decoys,
                 "rows": rows_n, "cols": cols_n,
                 "words": [{k: v for k, v in w.items() if not k.startswith("_")} for w in words],
             })
-        bands_out.append({"id": band["id"], "name": band["name"], "grades": band["grades"],
-                          "zhuyin": band["zhuyin_default"], "levels": levels_out})
+        pages_out[bid] = levels_out
+        idiom_count = sum(len(lv["words"]) for lv in levels_out)
+        bands_out.append({"id": bid, "name": band["name"], "grades": band["grades"], "zhuyin": band["zhuyin_default"],
+                          "levels": len(levels_out), "idioms": idiom_count,
+                          "pages": max(1, -(-len(levels_out) // PAGE_SIZE))})
         review["bands"].append(review_band)
 
-    unused = sorted(set(texts) - set(used))
+    unused = sorted(n for n in selection.get("idioms", {}) if n not in used_text)
     if unused:
-        problems.append(f"idioms 裡有沒放進任何一關的成語：{'、'.join(unused)}")
-    return {"version": 1, "bands": bands_out}, problems, review
+        problems.append(f"cysd_selection.json 的 idioms 裡有沒放進任何一關的成語：{'、'.join(unused)}")
+    index = {"version": 2, "pageSize": PAGE_SIZE, "bands": bands_out}
+    return {"index": index, "pages": pages_out}, problems, review
 
 
-# ---------------------------------------------------------------- 審閱表
+# ---------------------------------------------------------------- 輸出
 
 def board_lines(level: dict) -> list[str]:
     """把一關的盤面畫成文字：每個字一格，「．」是沒有格子的空位。"""
@@ -378,126 +554,148 @@ def board_lines(level: dict) -> list[str]:
     return ["".join(row) for row in grid]
 
 
+def write_outputs(data: dict) -> None:
+    PUBLIC_DIR.mkdir(parents=True, exist_ok=True)
+    for old in list(PUBLIC_DIR.glob("*.json")):
+        old.unlink()  # 舊的分頁檔（關卡數變少時，多出來的頁不能留著）
+    (PUBLIC_DIR / "bands.json").write_text(json.dumps(data["index"], ensure_ascii=False, separators=(",", ":")),
+                                         encoding="utf-8")
+    for bid, levels in data["pages"].items():
+        for p in range(0, max(1, len(levels)), PAGE_SIZE):
+            page = {"band": bid, "page": p // PAGE_SIZE, "levels": levels[p:p + PAGE_SIZE]}
+            (PUBLIC_DIR / f"{bid}-{p // PAGE_SIZE:02d}.json").write_text(
+                json.dumps(page, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
+def write_table(review: dict) -> None:
+    """每個成語一列的選題表（CSV，Excel 可以直接開）。國小年段的成語也會出現在全區，所以一個成語可能有兩列。"""
+    header = ["年段", "關卡", "角色", "成語", "《成語典》編號", "字的年級", "看得懂的年級", "常見程度",
+              "意思（白話）", "例句", "《成語典》第一個義項", "讀音要確認", "備註"]
+    with OUT_TABLE.open("w", encoding="utf-8-sig", newline="") as f:
+        out = csv.writer(f)
+        out.writerow(header)
+        for band in review["bands"]:
+            for level in band["levels"]:
+                for w in level["words"]:
+                    lb = w["_label"]
+                    notes = []
+                    if level["hand"]:
+                        notes.append("手挑關卡")
+                    if w.get("story"):
+                        notes.append("有白話故事")
+                    if w.get("image"):
+                        notes.append("已有情境圖")
+                    if w.get("draft"):
+                        notes.append("白話解釋還沒寫")
+                    if w["_rare"]:
+                        notes.append("國小生字表沒有的字：" + w["_rare"])
+                    out.writerow([band["name"], level["id"], "主角" if w["role"] == "main" else "交叉", w["idiom"], w["id"],
+                                  f"{w['_grade']}" if w["_grade"] < 9 else "國中以上", lb.get("age", ""), lb.get("familiar", ""),
+                                  w["explain"], w["example"], w["_first"], "、".join(w["_odd"]), "；".join(notes)])
+
+
 def write_review(review: dict, data: dict) -> None:
-    example = next(lv for band in data["bands"] for lv in band["levels"] if lv["id"] == "mid-01")
-    example_board = board_lines(example)
-    total = sum(len(level["words"]) for band in data["bands"] for level in band["levels"])
-    with_image = sum(1 for band in data["bands"] for level in band["levels"] for w in level["words"] if "image" in w)
-    with_audio = sum(1 for band in data["bands"] for level in band["levels"] for w in level["words"] if "audio" in w)
+    bands = {b["id"]: b for b in data["index"]["bands"]}
+    kid_ids = {w["id"] for b in review["bands"] if b["id"] != ALL_BAND for lv in b["levels"] for w in lv["words"]}
+    all_ids = {w["id"] for b in review["bands"] for lv in b["levels"] for w in lv["words"]}
+    drafts = {w["idiom"] for b in review["bands"] for lv in b["levels"] for w in lv["words"] if w.get("draft")}
+    has_image = {w["id"] for b in review["bands"] for lv in b["levels"] for w in lv["words"] if w.get("image")}
+    has_audio = {w["id"] for b in review["bands"] for lv in b["levels"] for w in lv["words"] if w.get("audio")}
+    example = next((lv for b in review["bands"] for lv in b["levels"] if lv["id"] == "mid-001"), None)
     lines = [
-        "# 成語數獨：選題表",
+        "# 成語數獨：選題摘要",
         "",
-        "這份表由 `python scripts/build_cysd.py` 產生。要換成語、調整關卡，或修改本專案自己寫的文字"
-        "（「意思（小朋友版）」欄、例句、白話故事，以及每個年段標題下面那段說明），請改 `scripts/cysd_selection.json`，"
-        "再執行一次 `python scripts/build_cysd.py`。這份文件（docs/cysd-idioms.md）每次執行都會重新產生，"
-        "直接改這份文件的內容會被覆蓋。",
+        "這份文件由 `python scripts/build_cysd.py` 產生，每次執行都會重新產生，直接改這份文件的內容會被覆蓋。"
+        "每個成語放在哪一關、白話解釋和例句，列在同一個資料夾的 `cysd-idioms.csv`（Excel 可以直接開，一個成語一列；"
+        "國小年段的成語也會出現在全區，所以會有兩列）。",
         "",
-        "## 遊戲裡的名詞",
+        "## 怎麼修改",
         "",
-        "- **盤面**：要填字的格子。每一關有 3 個成語像填字遊戲一樣交叉排列，橫的從左讀到右、直的從上讀到下。"
-        "表格「盤面」欄的 4×6 表示 4 列（橫的，決定高度）、6 欄（直的，決定寬度）。下面是三四年級第 1 關"
-        "（關卡編號 mid-01，主角成語「守株待兔」）的盤面，字的位置就是程式實際排出來的位置：",
+        "- **換年段或排除**：改 `scripts/cysd_classification.json` 裡那個成語的標籤。加上 `\"band\": \"low\"`"
+        "（或 `mid`、`high`、`all`）可以直接指定年段，`all` 表示只放全區；把 `offensive` 改成 `\"none\"` 就不排除。",
+        "- **改白話解釋、例句、情境圖的畫面描述**：改 `scripts/cysd_texts.json`。",
+        "- **手挑的關卡與年段說明**：改 `scripts/cysd_selection.json`。每個國小年段最前面的 12 關是手挑的，後面的關卡由程式自動分組。",
+        "- 改完再執行一次 `python scripts/build_cysd.py`。",
         "",
-        "  ```",
-        *[f"  {line}" for line in example_board],
-        "  ```",
+        "## 年段怎麼分",
         "",
-        "  怎麼讀這張圖：每個字是一格，「．」是沒有格子的空位。第 4 列「守株待兔」是主角成語（橫）；"
-        "第 2 列「自強不息」是交叉成語（橫）；第 3 欄由上往下的「迫不及待」也是交叉成語（直）。"
-        "「不」那一格同時屬於「自強不息」和「迫不及待」，「待」那一格同時屬於「迫不及待」和「守株待兔」，"
-        "這兩格就是共用的格子。",
-        "- **主角成語**：這一關的主題成語，盤面上用金色標示。遊戲開始時它的四格都是空的。",
-        "- **交叉成語**：另外兩個成語。每個交叉成語至少和盤面上的另一個成語（主角成語或另一個交叉成語）共用一格，"
-        "共用的格子裡的字和讀音在兩個成語裡相同；有的交叉成語同時和另外兩個成語各共用一格（例如上圖的「迫不及待」）。"
-        "遊戲開始時，每個交叉成語會有幾格已經填好字，小朋友只要填其他的空格；後面說的「先給字」就是指這些已經填好的格子，"
-        "填好幾格由這一關的難度決定（見下面的「難度」）。",
-        "- **字盤**：盤面下方讓小朋友挑字的字卡。字卡就是所有空格的正確字，順序打亂；"
-        "挑戰關還會多放 2 個用不到的字（干擾字，見下面的「難度」）。",
-        "- **難度**：入門關每個交叉成語先給 2 個字；進階關先給 1 個字；挑戰關先給 1 個字，"
-        "字盤還會多放 2 個用不到的字（干擾字）。共用的那一格不先給字。一個交叉成語如果同時和兩個成語各共用一格"
-        "（例如上圖的「迫不及待」），就只剩兩格不和別的成語共用；"
-        "這時不管是哪一種難度，都最多只先給 1 個字，至少留一格讓小朋友填。",
-        "- **答案卡**：答對一個成語後出現的卡片，有情境圖、四個字和注音、意思（小朋友版）、故事、"
-        "例句，以及《成語典》原文（「釋義」欄的內容、「語義說明」裡的全部義項、出處、例句、近義和反義，照原文不改寫）。故事只有備註欄標「有白話故事」的主角成語才有。",
+        "每個成語先由 AI 標三個標籤：小朋友幾年級聽一兩句白話解釋就懂（看得懂的年級，1～7，7 表示國小用不到）、"
+        "常見程度（1 少見、2 偶爾看到、3 很常見），以及是否屬於仇恨、情色、詆毀。程式再照下面的規則分：",
         "",
-        "## 數量與欄位說明",
+        f"- 一二年級：看得懂的年級 ≤ {LOW_MAX_AGE}，而且四個字都在一、二年級的生字表裡（盤面和字盤預設標注音，"
+        "所以三年級聽得懂、字又簡單的成語也放進來）。",
+        "- 三四年級：看得懂的年級 ≤ 4，四個字都在國小生字表裡（最晚六年級）。看得懂的年級 ≤ 3、但有字超過二年級的成語也放這裡。",
+        f"- 五六年級：看得懂的年級 ≤ 6，而且常見程度是 {HIGH_MIN_FAMILIAR}（很常見），四個字都在國小生字表裡。",
+        f"- 國小三個年段只收常見程度 {MIN_FAMILIAR} 以上的成語；其他成語只放全區。",
+        "- 全區：《成語典》所有四字主條成語，只排除仇恨、情色、詆毀三類（排除清單在最後）。國小年段的成語也在全區裡。",
+        "- 「字的年級」：每個字取三家出版社（康軒、南一、翰林）裡最早教的那一年級，再取四個字裡最晚的那一個。",
         "",
-        f"- 三個年段各 12 關，每關 1 個主角成語、2 個交叉成語，共 **{total} 個成語**，一個成語只出現在一關。",
-        f"- 每個成語都要一張情境圖和一段朗讀音檔，各 {total} 份。情境圖目前有 {with_image} 張"
-        f"（備註欄標「已有情境圖」的成語），還要產生 {total - with_image} 張；朗讀音檔目前有 {with_audio} 段，"
-        f"還要產生 {total - with_audio} 段。",
-        "- 「字的年級」：先找出每個字最早在哪一年級的生字表出現（康軒、南一、翰林三家出版社、上下學期都算，"
-        "取最早的一家），再取四個字裡最晚的那一個。也就是說，四個字裡的每一個字，都至少有一家版本在這個年級或更早的"
-        "年級教過，但四個字不一定是同一家教的。如果有任何一個字在三家出版社的國小生字表裡都找不到，這一欄就寫「國中以上」。"
-        "一～十與「犬」在一年級上學期學注音時就會教，生字表沒有列，程式當作一年級。",
-        "- 「意思（小朋友版）」：本專案自己寫的白話解釋。遊戲會把它當作線索顯示給小朋友；解釋裡如果出現這個成語完整的四個字，"
-        "遊戲會把這四個字顯示成○○○○；只出現其中幾個字，或出現的是別的成語時都不遮（例如「對牛彈琴」的解釋裡有「彈琴」「牛」，"
-        "等於多一點提示）。"
-        "這段解釋也會寫進朗讀稿（之後產生朗讀音檔用的文字稿）。",
-        "- 「《成語典》第一個義項」：教育部《成語典》「語義說明」的第一個意思，照原文。有些成語的第一個義項和小朋友版不同。"
-        "有的是字面意思，例如「開門見山」的第一個義項是「一開門就見到山巒」，小朋友版寫的是比喻的意思（說話一開始就說重點）；"
-        "有的是另一個意思，例如「四海為家」的第一個義項是「形容富有四海，天下一家」，小朋友版選的是《成語典》後面一個義項的意思，"
-        "寫成「到處走來走去，沒有固定住的地方」（這是小朋友版的文字，不是《成語典》原文）。小朋友版選的是現在最常用的意思；答案卡會把《成語典》的全部義項都列出來。",
-        "- 備註欄的「讀音要確認」：這個字有兩個以上的讀音，而且它在這個成語裡的讀音，不是它在《成語典》四字主條成語裡"
-        "最常出現的讀音。「四字主條成語」是指《成語典》正式收錄、有完整釋義和典故、由四個字組成的成語，"
-        "不含只列為參考的其他寫法；程式統計這個字在這些成語裡每一個讀音出現幾次，拿次數最多的讀音來比較。"
-        "程式只統計成語裡的讀音，不考慮日常說話時哪個讀音比較常用。所以只要另一個讀音在成語裡出現得比較多，"
-        "日常最常用的讀音也會被標出來，例如「車水馬龍」的「車」念ㄔㄜ。"
-        "這個標記只是提醒：產生朗讀音檔以後，要聽一下這個字有沒有念對。",
-        "- 備註欄的「有白話故事」：這個主角成語的典故，已經改寫成小朋友讀得懂的白話故事，答對後顯示在答案卡，也會寫進朗讀稿，之後產生朗讀音檔時一起念出來。"
-        "「已有情境圖」：這個成語已經有情境圖。「國小生字表沒有的字」：主角成語裡有字在三家出版社的國小生字表都找不到"
-        "（「字的年級」欄寫「國中以上」），後面寫仍然選它的理由。字要到五、六年級才教、但還在國小生字表內的，"
-        "不會有這個標記。",
+        "## 數量",
         "",
+        "| 年段 | 關卡 | 成語 | 排不進關卡的成語 |",
+        "| --- | --- | --- | --- |",
     ]
     for band in review["bands"]:
-        lines += [f"## {band['name']}", "", band["why"], ""]
-        lines += ["| 關卡 | 難度 | 盤面 | 主角成語 | 交叉成語 |", "| --- | --- | --- | --- | --- |"]
-        for level in band["levels"]:
-            main = level["words"][0]["idiom"]
-            crosses = "、".join(w["idiom"] for w in level["words"][1:])
-            tier = level["tier"] + (f"（干擾字：{'、'.join(d['ch'] for d in level['decoys'])}）" if level["decoys"] else "")
-            lines.append(f"| {level['id']} | {tier} | {level['rows']}×{level['cols']} | {main} | {crosses} |")
-        lines += ["", "| 成語 | 角色 | 字的年級 | 意思（小朋友版） | 《成語典》第一個義項 | 備註 |",
-                  "| --- | --- | --- | --- | --- | --- |"]
-        for level in band["levels"]:
-            for w in level["words"]:
-                first_sense = w["moe"]["meanings"][0]["text"] if w["moe"]["meanings"] else w["moe"]["definition"]
-                notes = []
-                if w["_odd"]:
-                    notes.append("讀音要確認：" + "、".join(w["_odd"]))
-                if w["_rare"]:
-                    notes.append("國小生字表沒有的字：" + w["_rare"])
-                if "story" in w:
-                    notes.append("有白話故事")
-                if "image" in w:
-                    notes.append("已有情境圖")
-                grade = f"{w['_grade']} 年級" if w["_grade"] < 9 else "國中以上"
-                role = "主角" if w["role"] == "main" else "交叉"
-                lines.append(f"| {w['idiom']} | {role} | {grade} | {w['explain']} | {first_sense} | {'；'.join(notes)} |")
-        lines.append("")
-    OUT_REVIEW.parent.mkdir(parents=True, exist_ok=True)
+        b = bands[band["id"]]
+        lines.append(f"| {band['name']} | {b['levels']} | {b['idioms']} | {len(review['unplaced'][band['id']])} |")
+    lines += [
+        "",
+        f"- 國小三個年段合計 {len(kid_ids)} 個成語，全區 {len(all_ids)} 個（含國小年段的成語）。"
+        f"白話解釋還沒寫的有 {len(drafts)} 個。",
+        f"- 情境圖：國小年段要 {len(kid_ids)} 張，目前有 {len(has_image & kid_ids)} 張，還要產生 {len(kid_ids - has_image)} 張"
+        "（全區只出現在全區的成語先不畫）。",
+        f"- 朗讀音檔：全區每個成語一段，共 {len(all_ids)} 段，目前有 {len(has_audio)} 段，還要產生 {len(all_ids - has_audio)} 段。",
+        "- 排不進關卡的成語：和同年段其他成語找不到能交叉、讀音相同的字，或交叉後盤面超過 6×6。"
+        "它們不會出現在遊戲裡，也不需要素材。",
+        "",
+    ]
+    if example:
+        lines += ["## 盤面的樣子", "",
+                  f"三四年級第 1 關（主角成語「{example['words'][0]['idiom']}」），「．」是沒有格子的空位：", "", "```",
+                  *board_lines(example), "```", ""]
+    lines += ["## 排不進關卡的成語", ""]
+    if review["no_reading"]:
+        lines.append(f"- 《成語典》列了兩種讀音、程式拆不出每個字注音的（{len(review['no_reading'])} 個）："
+                     + "、".join(review["no_reading"]))
+    for band in review["bands"]:
+        left = review["unplaced"][band["id"]]
+        if left:
+            lines.append(f"- {band['name']}（{len(left)} 個）：{'、'.join(left)}")
+    pending = sorted((n, lb["reason"]) for n, lb in review["labels"].items()
+                     if lb.get("offensive", "none") == "none" and "待確認" in lb.get("reason", ""))
+    if pending:
+        lines += ["", "## 待確認的成語（目前沒有排除，留在全區）", "",
+                  "分類時拿不準是否屬於仇恨、情色、詆毀的成語。要排除，把 `scripts/cysd_classification.json` 裡的 `offensive` "
+                  "改成 `\"hate\"`、`\"sexual\"` 或 `\"defame\"`。", "", "| 成語 | 為什麼拿不準 |", "| --- | --- |"]
+        lines += [f"| {n} | {r.replace('待確認：', '')} |" for n, r in pending]
+    lines += ["", "## 排除的成語（仇恨、情色、詆毀）", "",
+              "這些成語不會出現在任何一區。要放回來，把 `scripts/cysd_classification.json` 裡的 `offensive` 改成 `\"none\"`。", "",
+              "| 成語 | 類別 | 理由 |", "| --- | --- | --- |"]
+    kind = {"hate": "仇恨", "sexual": "情色", "defame": "詆毀"}
+    for n, lb in sorted(review["excluded"].items(), key=lambda kv: (kv[1]["offensive"], kv[0])):
+        lines.append(f"| {n} | {kind.get(lb['offensive'], lb['offensive'])} | {lb.get('reason', '')} |")
+    lines.append("")
     OUT_REVIEW.write_text("\n".join(lines), encoding="utf-8")
 
 
 def main() -> None:
-    data, problems, review = build()
+    draft = "--draft" in sys.argv
+    data, problems, review = build(draft)
     if problems:
         print("檢查沒有通過，沒有寫任何檔案：")
-        for p in problems:
+        for p in problems[:60]:
             print(" -", p)
+        if len(problems) > 60:
+            print(f" …另外還有 {len(problems) - 60} 項")
         sys.exit(1)
-    PUBLIC_DIR.mkdir(parents=True, exist_ok=True)
-    OUT_DATA.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    write_outputs(data)
+    write_table(review)
     write_review(review, data)
-    for band in data["bands"]:
-        words = [w for level in band["levels"] for w in level["words"]]
-        print(f"{band['name']}：{len(band['levels'])} 關、{len(words)} 個成語")
-        for level in band["levels"]:
-            print(f"  {level['id']} {level['tier']} {level['rows']}×{level['cols']}："
-                  + "、".join(w["idiom"] for w in level["words"]))
-    size = OUT_DATA.stat().st_size / 1024
-    print(f"已寫入 {OUT_DATA.relative_to(ROOT)}（{size:.0f} KB）與 {OUT_REVIEW.relative_to(ROOT)}")
+    for b in data["index"]["bands"]:
+        print(f"{b['name']}：{b['levels']} 關、{b['idioms']} 個成語、{b['pages']} 頁"
+              f"（排不進 {len(review['unplaced'][b['id']])} 個）")
+    print(f"排除 {len(review['excluded'])} 個；已寫入 frontend/public/cysd/、{OUT_REVIEW.relative_to(ROOT)}、"
+          f"{OUT_TABLE.relative_to(ROOT)}" + ("（草稿模式：缺白話解釋的成語暫時用《成語典》義項當線索）" if draft else ""))
 
 
 if __name__ == "__main__":
