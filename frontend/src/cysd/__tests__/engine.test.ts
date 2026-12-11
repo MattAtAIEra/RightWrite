@@ -157,3 +157,46 @@ describe("reducer", () => {
     expect(s.model.order.every((k) => charAt(s, k) === s.model.cells[k].ch)).toBe(true);
   });
 });
+
+describe("4 個成語的關卡（自動分組時，排不進的成語會被加進某一關當第 4 個）", () => {
+  /**
+   * build_cysd.py 排出來的 all-001（6 列 × 4 欄）：
+   *   火燒眉毛
+   *   ．．飛．
+   *   形形色色   ← 主角成語
+   *   影．舞．
+   *   不．．．
+   *   離．．．
+   */
+  function fourWordLevel(): Level {
+    return {
+      id: "all-001",
+      tier: "進階",
+      givens: 1,
+      decoys: [],
+      rows: 6,
+      cols: 4,
+      words: [
+        word({ idiom: "形形色色", role: "main", row: 2, col: 0, dir: "across", zhuyin: ["ㄒㄧㄥˊ", "ㄒㄧㄥˊ", "ㄙㄜˋ", "ㄙㄜˋ"] }),
+        word({ idiom: "眉飛色舞", role: "cross", row: 0, col: 2, dir: "down", zhuyin: ["ㄇㄟˊ", "ㄈㄟ", "ㄙㄜˋ", "ㄨˇ"] }),
+        word({ idiom: "火燒眉毛", role: "cross", row: 0, col: 0, dir: "across", zhuyin: ["ㄏㄨㄛˇ", "ㄕㄠ", "ㄇㄟˊ", "ㄇㄠˊ"] }),
+        word({ idiom: "形影不離", role: "cross", row: 2, col: 0, dir: "down", zhuyin: ["ㄒㄧㄥˊ", "ㄧㄥˇ", "ㄅㄨˋ", "ㄌㄧˊ"] }),
+      ],
+    };
+  }
+
+  it("三個交叉格各屬於兩個成語，共 13 格", () => {
+    const m = buildModel(fourWordLevel());
+    expect(m.order).toHaveLength(16 - 3);
+    expect(m.cells["0,2"].words.sort()).toEqual([1, 2]); // 眉
+    expect(m.cells["2,2"].words.sort()).toEqual([0, 1]); // 色
+    expect(m.cells["2,0"].words.sort()).toEqual([0, 3]); // 形
+  });
+
+  it("填完 4 個成語才通關", () => {
+    const { state, events } = solveAll(initGame(fourWordLevel(), 11, false));
+    expect(state.solvedWords).toEqual([true, true, true, true]);
+    expect(events.filter((e) => e === "word-solved")).toHaveLength(3);
+    expect(events[events.length - 1]).toBe("level-solved");
+  });
+});

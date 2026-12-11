@@ -158,7 +158,7 @@ def main() -> None:
         except ApiError as exc:
             print(f"[錯誤] 第 {i} 張：{exc}")
             break
-        usage = usage_of(response)
+        usage = usage_of(response, "image")
         entry = {"model": MODEL, "aspect": ASPECT, "size": args.size, "prompt_sha": prompt_sha,
                  "usage": usage, "usage_metadata": response.get("usageMetadata", {}),
                  "cost_usd": round(image_cost(usage), 5), "generated_at": datetime.now().isoformat(timespec="seconds")}

@@ -223,16 +223,26 @@ def inline_data(response: dict) -> tuple[bytes, str]:
     raise ApiError(0, f"回應裡沒有音檔或圖片（finishReason={reason or '無'}）")
 
 
-def usage_of(response: dict) -> dict:
-    """usageMetadata 換成 manifest 裡的欄位：輸入、thinking、圖片或音訊輸出、文字輸出。"""
+_printed_raw: set[str] = set()
+
+
+def usage_of(response: dict, kind: str) -> dict:
+    """usageMetadata 換成 manifest 裡的欄位：輸入、thinking、圖片或音訊輸出、文字輸出。
+    kind 是 "image" 或 "audio"。回應沒有逐類拆開（沒有 candidatesTokensDetails）時，
+    整個 candidatesTokenCount 都算成圖片或音訊輸出，寧可估高，不要把費用算成 0。
+    每種素材第一次呼叫時印出原始的 usageMetadata，方便核對欄位。"""
     meta = response.get("usageMetadata") or {}
+    if kind not in _printed_raw:
+        _printed_raw.add(kind)
+        print(f"  （第一次呼叫的原始 usageMetadata：{json.dumps(meta, ensure_ascii=False)}）")
     out = {"prompt": meta.get("promptTokenCount", 0), "thoughts": meta.get("thoughtsTokenCount", 0)}
     by_mod = {d.get("modality"): d.get("tokenCount", 0) for d in meta.get("candidatesTokensDetails") or []}
-    out["image_out"] = by_mod.get("IMAGE", 0)
-    out["audio_out"] = by_mod.get("AUDIO", 0)
-    out["text_out"] = by_mod.get("TEXT", 0)
-    if not by_mod:  # 沒有分 modality 時，整筆算在主要的輸出
-        out["candidates"] = meta.get("candidatesTokenCount", 0)
+    if by_mod:
+        out["image_out"] = by_mod.get("IMAGE", 0)
+        out["audio_out"] = by_mod.get("AUDIO", 0)
+        out["text_out"] = by_mod.get("TEXT", 0)
+    else:
+        out[f"{kind}_out"] = meta.get("candidatesTokenCount", 0)
     return out
 
 
@@ -249,7 +259,7 @@ def make_image(job: dict, key: str) -> dict:
         pic = pic.resize((IMAGE_WIDTH, round(pic.height * IMAGE_WIDTH / pic.width)), Image.LANCZOS)
     name = f"{job['id']}.webp"
     pic.save(cfg.MEDIA_DIR / name, "WEBP", quality=80, method=6)
-    usage = usage_of(response)
+    usage = usage_of(response, "image")
     return {"file": name, "hash": job["hash"], "model": cfg.IMAGE_MODEL, "original_size": original,
             "usage": usage, "cost_usd": round(image_cost(usage), 5),
             "generated_at": datetime.now().isoformat(timespec="seconds")}
@@ -277,7 +287,7 @@ def speak(text: str, voice: str, key: str) -> tuple[bytes, float, dict]:
     response = gemini(cfg.TTS_MODEL, body, key)
     raw, mime = inline_data(response)
     pcm, rate = wav_pcm(raw, mime)
-    return to_mp3(pcm, rate), len(pcm) / 2 / rate, usage_of(response)
+    return to_mp3(pcm, rate), len(pcm) / 2 / rate, usage_of(response, "audio")
 
 
 def make_audio(job: dict, key: str) -> dict:

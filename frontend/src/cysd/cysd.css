@@ -871,6 +871,12 @@ body[data-app="cysd"] #root {
 }
 
 @media (max-width: 520px) {
+  .cz-bands {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); /* 四個區排兩欄，「一二年級」才不會斷成兩行 */
+  }
+  .cz-band {
+    padding: 8px 6px;
+  }
   .cz-sheet {
     padding: 16px 14px 18px;
   }
