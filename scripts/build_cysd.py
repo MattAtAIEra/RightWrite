@@ -605,58 +605,84 @@ def write_review(review: dict, data: dict) -> None:
     lines = [
         "# 成語數獨：選題摘要",
         "",
-        "這份文件由 `python scripts/build_cysd.py` 產生，每次執行都會重新產生，直接改這份文件的內容會被覆蓋。"
-        "每個成語放在哪一關、白話解釋和例句，列在同一個資料夾的 `cysd-idioms.csv`（Excel 可以直接開，一個成語一列；"
-        "國小年段的成語也會出現在全區，所以會有兩列）。",
+        "這份文件由 `python scripts/build_cysd.py` 產生，每次執行都會重新產生，直接改這份文件的內容會被覆蓋。",
+        "",
+        "遊戲分四個區：國小三個年段（一二年級、三四年級、五六年級），以及「全區」（不分年齡，收錄教育部《成語典》"
+        "所有四字主條成語，只排除仇恨、情色、詆毀三類）。每個成語放在哪一關、白話解釋和例句，列在同一個資料夾的 "
+        "`cysd-idioms.csv`。這個檔案可以直接用 Excel 開，原則上一個成語一列；國小年段的成語也會放進全區，"
+        "所以這些成語各有兩列：一列是它的國小年段，一列是全區。",
+        "",
+        "## 遊戲裡的名詞",
+        "",
+        "- **盤面**：排成語的格子。每一關有 3 個成語像填字遊戲一樣交叉排列（少數關卡有 4 個）。",
+        "- **主角成語**：這一關的主題成語，盤面上用金色標示，遊戲開始時它的四格都是空的；其他是交叉成語，會先填好幾個字。",
+        "- **字盤**：盤面下方讓玩家挑字的字卡。",
+        "- **情境圖**：答對一個成語後，答案卡上配的一張插圖。**朗讀**：答案卡上念出白話解釋與例句的音檔。",
         "",
         "## 怎麼修改",
         "",
-        "- **換年段或排除**：改 `scripts/cysd_classification.json` 裡那個成語的標籤。加上 `\"band\": \"low\"`"
-        "（或 `mid`、`high`、`all`）可以直接指定年段，`all` 表示只放全區；把 `offensive` 改成 `\"none\"` 就不排除。",
+        "- **換年段或排除**：改 `scripts/cysd_classification.json` 裡那個成語的標籤。加上 `\"band\"` 可以直接指定年段："
+        "`low` 是一二年級、`mid` 是三四年級、`high` 是五六年級、`all` 表示只放全區；"
+        "把 `offensive` 改成 `\"none\"` 就不排除。",
         "- **改白話解釋、例句、情境圖的畫面描述**：改 `scripts/cysd_texts.json`。",
-        "- **手挑的關卡與年段說明**：改 `scripts/cysd_selection.json`。每個國小年段最前面的 12 關是手挑的，後面的關卡由程式自動分組。",
+        "- **人工挑選的關卡，以及各年段的說明文字**：改 `scripts/cysd_selection.json`。每個國小年段最前面的 12 關是人工挑選的，"
+        "後面的關卡由程式自動分組。",
         "- 改完再執行一次 `python scripts/build_cysd.py`。",
         "",
         "## 年段怎麼分",
         "",
-        "每個成語先由 AI 標三個標籤：小朋友幾年級聽一兩句白話解釋就懂（看得懂的年級，1～7，7 表示國小用不到）、"
-        "常見程度（1 少見、2 偶爾看到、3 很常見），以及是否屬於仇恨、情色、詆毀。程式再照下面的規則分：",
+        "每個成語先由 AI 標三個標籤：",
         "",
-        f"- 一二年級：看得懂的年級 ≤ {LOW_MAX_AGE}，而且四個字都在一、二年級的生字表裡（盤面和字盤預設標注音，"
-        "所以三年級聽得懂、字又簡單的成語也放進來）。",
-        "- 三四年級：看得懂的年級 ≤ 4，四個字都在國小生字表裡（最晚六年級）。看得懂的年級 ≤ 3、但有字超過二年級的成語也放這裡。",
-        f"- 五六年級：看得懂的年級 ≤ 6，而且常見程度是 {HIGH_MIN_FAMILIAR}（很常見），四個字都在國小生字表裡。",
-        f"- 國小三個年段只收常見程度 {MIN_FAMILIAR} 以上的成語；其他成語只放全區。",
-        "- 全區：《成語典》所有四字主條成語，只排除仇恨、情色、詆毀三類（排除清單在最後）。國小年段的成語也在全區裡。",
-        "- 「字的年級」：每個字取三家出版社（康軒、南一、翰林）裡最早教的那一年級，再取四個字裡最晚的那一個。",
+        "- **看得懂的年級**（1～7）：小朋友聽一兩句白話解釋就懂意思的最低年級。指的是聽得懂意思，不要求自己認得字；"
+        "1～6 是國小一到六年級，7 表示國小用不到（太文言、太冷僻，或是愛情、官場、死亡這類大人的題材）。",
+        "- **常見程度**（1～3）：1 少見、2 偶爾看到、3 很常見。",
+        "- **是否屬於仇恨、情色、詆毀**（附理由）。",
+        "",
+        "「字的年級」的算法：每個字以康軒、南一、翰林三家出版社裡最早教到它的年級為準；成語的四個字裡，"
+        "最晚教到的那個字是幾年級，這個成語的字的年級就是幾年級。三家的國小生字表都沒有的字，算成國中以上。",
+        "",
+        "程式依下面的順序檢查，放進第一個符合的國小年段，所以每個成語最多只放在一個國小年段：",
+        "",
+        f"1. 常見程度不到 {MIN_FAMILIAR}，或字的年級在國中以上：只放全區。",
+        f"2. 看得懂的年級 ≤ {LOW_MAX_AGE}，而且字的年級 ≤ 2：一二年級（盤面和字盤預設標注音，所以三年級聽得懂、字又簡單的成語也放進來）。",
+        "3. 看得懂的年級 ≤ 4：三四年級。",
+        f"4. 看得懂的年級 ≤ 6，而且常見程度是 {HIGH_MIN_FAMILIAR}（很常見）：五六年級。",
+        "5. 其他：只放全區。",
+        "",
+        "沒有被排除的成語，不論分到哪個國小年段，也都放進全區。",
         "",
         "## 數量",
         "",
-        "| 年段 | 關卡 | 成語 | 排不進關卡的成語 |",
+        "| 區 | 關卡 | 排進關卡的成語 | 這一區排不進關卡的成語 |",
         "| --- | --- | --- | --- |",
     ]
     for band in review["bands"]:
         b = bands[band["id"]]
         lines.append(f"| {band['name']} | {b['levels']} | {b['idioms']} | {len(review['unplaced'][band['id']])} |")
+    in_all = {w["id"] for b in review["bands"] if b["id"] == ALL_BAND for lv in b["levels"] for w in lv["words"]}
+    kid_only = sorted({w["idiom"] for b in review["bands"] if b["id"] != ALL_BAND for lv in b["levels"] for w in lv["words"]
+                       if w["id"] not in in_all})
     lines += [
         "",
-        f"- 國小三個年段合計 {len(kid_ids)} 個成語，全區 {len(all_ids)} 個（含國小年段的成語）。"
-        f"白話解釋還沒寫的有 {len(drafts)} 個。",
-        f"- 情境圖：國小年段要 {len(kid_ids)} 張，目前有 {len(has_image & kid_ids)} 張，還要產生 {len(kid_ids - has_image)} 張"
-        "（全區只出現在全區的成語先不畫）。",
-        f"- 朗讀音檔：全區每個成語一段，共 {len(all_ids)} 段，目前有 {len(has_audio)} 段，還要產生 {len(all_ids - has_audio)} 段。",
-        "- 排不進關卡的成語：和同年段其他成語找不到能交叉、讀音相同的字，或交叉後盤面超過 6×6。"
-        "它們不會出現在遊戲裡，也不需要素材。",
+        f"- 國小三個年段排進關卡的成語合計 {len(kid_ids)} 個。遊戲裡所有排進關卡的成語（國小年段加全區，同一個成語只算一次）"
+        f"共 {len(all_ids)} 個：全區 {len(in_all)} 個，再加上 {len(kid_only)} 個排進國小年段、但在全區排不進關卡的成語"
+        f"（{'、'.join(kid_only)}）。白話解釋還沒寫的有 {len(drafts)} 個。",
+        f"- 情境圖：國小年段每個成語一張，共 {len(kid_ids)} 張，目前有 {len(has_image & kid_ids)} 張，還要產生 "
+        f"{len(kid_ids - has_image)} 張。只出現在全區、沒有放進國小年段的成語，先不畫情境圖。",
+        f"- 朗讀：遊戲裡每個成語一段，共 {len(all_ids)} 段，目前有 {len(has_audio)} 段，還要產生 {len(all_ids - has_audio)} 段。",
+        "- 排不進關卡的成語：在那一區找不到能交叉、讀音相同的成語，或交叉後盤面超過 6×6。它們不會出現在那一區的關卡裡，"
+        "那一區也不用替它們準備情境圖和朗讀；同一個成語如果在別的區排得進關卡，還是會出現在那一區。",
         "",
     ]
     if example:
         lines += ["## 盤面的樣子", "",
-                  f"三四年級第 1 關（主角成語「{example['words'][0]['idiom']}」），「．」是沒有格子的空位：", "", "```",
+                  f"下面是三四年級第 1 關的盤面，這一關的主角成語是「{example['words'][0]['idiom']}」；"
+                  "每個字是一格，「．」是沒有格子的空位：", "", "```",
                   *board_lines(example), "```", ""]
     lines += ["## 排不進關卡的成語", ""]
     if review["no_reading"]:
-        lines.append(f"- 《成語典》列了兩種讀音、程式拆不出每個字注音的（{len(review['no_reading'])} 個）："
-                     + "、".join(review["no_reading"]))
+        lines.append(f"- 《成語典》替這個成語列了兩種讀音，程式無法判斷每個字該標哪一個注音，所以沒有放進任何關卡"
+                     f"（{len(review['no_reading'])} 個）：" + "、".join(review["no_reading"]))
     for band in review["bands"]:
         left = review["unplaced"][band["id"]]
         if left:
@@ -664,12 +690,21 @@ def write_review(review: dict, data: dict) -> None:
     pending = sorted((n, lb["reason"]) for n, lb in review["labels"].items()
                      if lb.get("offensive", "none") == "none" and "待確認" in lb.get("reason", ""))
     if pending:
-        lines += ["", "## 待確認的成語（目前沒有排除，留在全區）", "",
-                  "分類時拿不準是否屬於仇恨、情色、詆毀的成語。要排除，把 `scripts/cysd_classification.json` 裡的 `offensive` "
-                  "改成 `\"hate\"`、`\"sexual\"` 或 `\"defame\"`。", "", "| 成語 | 為什麼拿不準 |", "| --- | --- |"]
-        lines += [f"| {n} | {r.replace('待確認：', '')} |" for n, r in pending]
+        where = {w["idiom"]: b["name"] for b in review["bands"] if b["id"] != ALL_BAND for lv in b["levels"] for w in lv["words"]}
+        lines += ["", "## 待確認的成語（目前沒有排除）", "",
+                  "下面這些成語，AI 分類時無法確定是否屬於仇恨、情色或詆毀。它們目前沒有被排除，會照上面的規則分配，"
+                  "所以除了全區，也可能出現在國小年段（「國小年段」欄）。要排除，把 `scripts/cysd_classification.json` 裡的 "
+                  "`offensive` 改成 `\"hate\"`（仇恨）、`\"sexual\"`（情色）或 `\"defame\"`（詆毀）。", "",
+                  "| 成語 | 國小年段 | 為什麼拿不準 |", "| --- | --- | --- |"]
+        tr = {"（hate）": "（屬於仇恨類）", "（sexual）": "（屬於情色類）", "（defame）": "（屬於詆毀類）"}
+        for n, r in pending:
+            text = r.replace("待確認：", "")
+            for k, v in tr.items():
+                text = text.replace(k, v)
+            lines.append(f"| {n} | {where.get(n, '只在全區')} | {text} |")
     lines += ["", "## 排除的成語（仇恨、情色、詆毀）", "",
-              "這些成語不會出現在任何一區。要放回來，把 `scripts/cysd_classification.json` 裡的 `offensive` 改成 `\"none\"`。", "",
+              "這些成語不會出現在任何一個國小年段，也不會出現在全區。要放回來，把 `scripts/cysd_classification.json` "
+              "裡的 `offensive` 改成 `\"none\"`。", "",
               "| 成語 | 類別 | 理由 |", "| --- | --- | --- |"]
     kind = {"hate": "仇恨", "sexual": "情色", "defame": "詆毀"}
     for n, lb in sorted(review["excluded"].items(), key=lambda kv: (kv[1]["offensive"], kv[0])):
