@@ -413,20 +413,28 @@ def image_key(idiom: str, scene: str) -> str:
     return content_hash(IMAGE_MODEL, IMAGE_ASPECT, image_prompt(idiom, scene))
 
 
-def media_fields(word_id: str, media: dict, narration_text: str, idiom: str, scene: str) -> dict:
-    """只有「列在 scripts/cysd_media.json、檔案真的在、而且是用目前的內容產生的」素材才寫進關卡資料。
+def media_fields(word_id: str, media: dict, narration_text: str, idiom: str, scene: str,
+                 missing: list[str]) -> dict:
+    """只有「列在 scripts/cysd_media.json、而且是用目前的內容產生的」素材才寫進關卡資料。
     朗讀比對朗讀稿的 hash，情境圖比對畫面描述的 hash；文字改過的成語會自動退回「沒有素材」，等重新產生。
-    從範本複製來的暫用圖（有 source、沒有 hash）照樣使用。"""
+    從範本複製來的暫用圖（有 source、沒有 hash）照樣使用。
+    素材檔不進 git（放在 bucket）：manifest 說是最新的、本機卻沒有檔案時，記進 missing 讓 build 失敗，
+    否則在新 clone 的目錄重跑 build，朗讀和情境圖會整批從關卡資料裡消失，也不會有任何錯誤訊息。"""
     out = {}
     entry = media.get(word_id, {})
     audio = entry.get("audio", {})
-    if (audio.get("file") and narration_text and audio.get("hash") == audio_key(idiom, narration_text)
-            and (MEDIA_DIR / audio["file"]).exists()):
-        out["audio"] = media_url(audio)
+    if audio.get("file") and narration_text and audio.get("hash") == audio_key(idiom, narration_text):
+        if (MEDIA_DIR / audio["file"]).exists():
+            out["audio"] = media_url(audio)
+        else:
+            missing.append(audio["file"])
     image = entry.get("image", {})
     image_current = image.get("hash") == image_key(idiom, scene) if image.get("hash") else bool(image.get("source"))
-    if image.get("file") and image_current and (MEDIA_DIR / image["file"]).exists():
-        out["image"] = media_url(image)
+    if image.get("file") and image_current:
+        if (MEDIA_DIR / image["file"]).exists():
+            out["image"] = media_url(image)
+        else:
+            missing.append(image["file"])
     return out
 
 
@@ -448,6 +456,7 @@ def build(draft: bool) -> tuple[dict, list[str], dict]:
     labels: dict = load_json(CLASSIFICATION, {})
     texts: dict = merged_texts(selection)
     problems: list[str] = []
+    missing_media: list[str] = []
 
     counts: Counter = Counter()
     for name in moe.main:
@@ -562,7 +571,7 @@ def build(draft: bool) -> tuple[dict, list[str], dict]:
                     "narration": narr,
                     "moe": fields,
                     **({"draft": True} if not ok else {}),
-                    **media_fields(row["編號"], media, narr, name, text.get("scene", "")),
+                    **media_fields(row["編號"], media, narr, name, text.get("scene", ""), missing_media),
                     "_grade": grade, "_odd": odd, "_rare": text.get("rare_chars_ok", ""),
                     "_label": labels.get(name, {}), "_first": first_sense,
                 })
@@ -589,6 +598,11 @@ def build(draft: bool) -> tuple[dict, list[str], dict]:
     unused = sorted(n for n in selection.get("idioms", {}) if n not in used_text)
     if unused:
         problems.append(f"cysd_selection.json 的 idioms 裡有沒放進任何一關的成語：{'、'.join(unused)}")
+    if missing_media:
+        names = sorted(set(missing_media))
+        problems.append(f"{len(names)} 個素材檔列在 scripts/cysd_media.json，本機卻沒有（例如 {'、'.join(names[:5])}）。"
+                        f"素材不進 git，先從 bucket 抓回來：gcloud storage rsync "
+                        f"gs://rightwrite-data-teamfollowme/cysd/media {MEDIA_DIR.relative_to(ROOT)}")
     index = {"version": 2, "pageSize": PAGE_SIZE, "bands": bands_out}
     return {"index": index, "pages": pages_out}, problems, review
 

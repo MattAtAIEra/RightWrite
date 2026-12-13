@@ -1005,7 +1005,41 @@ Full-frontend visual redesign. No backend, API, storage, or logic changes. Class
 
 ---
 
+## Phase 25：成語數獨的朗讀與情境圖全部產生、素材改放 bucket、修正靜態檔的 path traversal 漏洞
+
+**日期**：2026-12-14
+**觸發**：Matt 選定朗讀聲音 Despina；接著指示「素材放到 Cloud Storage bucket，情境圖改用 Batch 執行，成本再嘗試降低」
+
+### 完成項目
+
+1. **朗讀**（commit `5bf513a`）：全區 1,633 段朗讀用 Gemini TTS 的 Despina 產生，共約 6.7 小時、US$5.6。Gemini TTS 會念錯部分破音字（一暴十寒念成ㄅㄠˋ、捉襟見肘念成ㄐㄧㄢˋ），`cysd_selection.json` 的 `tts_spelling` 給 34 個成語另一種只送給 TTS 的寫法（同音字或拼音），畫面文字不變。`cysd_media.py check` 請 Gemini 在不知道是哪個成語的情況下聽寫前四個音節的注音，再和《成語典》比對
+2. **靜態檔的 path traversal 漏洞（網址帶編碼過的 `../` 就能讀到 `STATIC_DIR` 以外的檔案）**（commit `1e55fb3`，`backend/main.py` 的 `serve_frontend`）：正式站 `GET /..%2Fmain.py` 會回傳後端原始碼。原因是程式直接用 `STATIC_DIR / full_path` 組路徑，沒有檢查結果還在 `STATIC_DIR` 裡（`%2F` 解碼後才變成 `../`）。改成先 `resolve()`，再確認路徑在 `STATIC_DIR` 底下，不在的一律回首頁
+3. **素材改放 Cloud Storage bucket**（commit `1d44626`）：朗讀與情境圖約 230MB，不進 git 和 Docker image，上傳到 `gs://rightwrite-data-teamfollowme/cysd/media/`。後端新增 `/cysd/media/{name}`，從 Cloud Run 掛載的 `/data/cysd/media` 讀檔，只接受「編號.副檔名」的檔名，回應帶 30 天快取，並支援 iPhone 播音檔需要的 Range（回 206）。`build_cysd.py` 在網址後面加 `?v=<版本>`，重新產生後瀏覽器會抓新檔
+4. **情境圖改用 Batch API、thinking 調到 minimal**（`cysd_media.py images --batch`、`batch-fetch`）：每張圖從 US$0.043 降到 US$0.019。thinking 從每張 800～1,850 token 降到約 550，和原本設定並排比較看不出差別。881 張分 6 批送出，全部成功，照官方文件的 Batch 半價估算合計約 US$16.6（實際扣款要等帳單確認）。Batch 把同一批的圖放在同一個結果檔，每張圖約占 3MB，一批 150 張就有 450MB 左右，所以程式先串流存到磁碟，再逐行解析。結果的順序不保證和送出時相同，所以程式用每筆結果裡的 `key` 欄位（送出時填的《成語典》編號）判斷這張圖屬於哪個成語
+5. **審圖與重畫**（commit `7bd9300`）：3 個 subagent 逐張檢查後 5 批的 723 張圖（第一批 150 張和 2 張測試圖當時只看過縮圖，之後另外補審），另外寫程式找出上下邊緣被模型加上白條的圖，兩種檢查合計挑出 34 張重畫。問題包括：圖裡有字（門牌 A/B、零食袋英文、木板上像字的筆畫），多一隻手或多一個頭，上下被加上白條，關鍵元素畫錯（「驚弓之鳥」的弓上不該有箭，圖裡卻搭了箭；「一手遮天」的手應該遮住太陽，圖裡卻沒遮住）。有幾段描述要一張圖畫兩個時間點，例如「花言巧語」要弟弟雙手合十，又要另一隻手藏在背後，模型就畫出三隻手。這些描述都改寫成只畫一個時間點。`--redo` 搭配 `--ids` 可以強制重畫已經是最新的圖
+6. **《成語典》用圖片顯示的罕用字**（`build_cysd.py` 的 `MOE_RARE_CHARS`）：「咬文嚼字」的典源原本顯示成「秦&25cd1.jpg;夫」。《成語典》裡這類代碼大多是教育部自己的編號，不是 Unicode，所以只換逐一查證過的字。U+25CD1 依 Unihan 的反切與部首查證，是「簡」的舊寫法。關卡裡再出現沒查證過的代碼時，build 會失敗
+7. **素材不在本機時 build 會失敗**：素材已經不進 git，在新 clone 的目錄重跑 `build_cysd.py`，原本會把朗讀和情境圖整批從關卡資料拿掉，而且沒有錯誤訊息。現在改成列出缺少的檔案，並印出從 bucket 抓回來的指令
+
+### 對其他模組的影響
+
+- 2026-12-14 寫這段時，修正還沒部署到正式站。部署之前，任何人都可能用這個漏洞讀到 `/data` 底下的檔案（自訂成語、使用量統計）。`cloudbuild.yaml` 用 `--set-secrets` 把 `GEMINI_API_KEY`、`ADMIN_PASSWORD`、`ADMIN_SESSION_SECRET` 放進容器的環境變數，而環境變數可以從 `/proc/self/environ` 讀到，所以這三把金鑰也可能外洩（沒有在正式站實際試讀，避免把金鑰帶進對話紀錄）。要不要換新的金鑰與密碼，由 Matt 決定
+- 從 NTTU 範本複製來的 19 張 jpg 已經重畫成新圖，從 git 移除；bucket 裡還留著舊檔，沒有被任何關卡引用
+- 「咬文嚼字」典源裡的「𥳑」（第 6 項換上的 U+25CD1）屬於 Unicode 的 CJK Extension B，答案卡的楷書字型沒有這個字。Mac 的 Chrome 會改用系統字型顯示，字體和前後文不同，但不是方框
+
+### 測試結果
+
+- 後端 69 個測試通過，新增 `test_static_traversal.py`（6 個）與 `test_cysd_media.py`（3 個）
+- `src/cysd` 單元測試 15 個通過；`npm run build` 通過
+- Batch 測試：2 張測試圖從送出到完成約 3 分鐘，`usageMetadata` 顯示 thinking 約 550 token、輸出 1,120 個圖片 token。半價是照官方文件算的，實際扣款要等帳單確認
+
+---
+
 ## TODO
+
+- [ ] Phase 25 follow-up — `cysd_media.py check` 無法判斷下面 6 段朗讀的聲調對不對，請 Matt 親自聽，確認念的和《成語典》的注音一致：枕戈待旦、揠苗助長、聽天由命、虛與委蛇、摩頂放踵、簞食瓢飲（檔名見 `docs/cysd-reading-check.json`）。念錯的，在 `cysd_selection.json` 的 `tts_spelling` 換一種只送給 TTS 的寫法，再重新產生朗讀
+- [ ] Phase 25 follow-up — 部署後在正式站確認：`/..%2Fmain.py` 回首頁的 HTML；`/cysd/media/39.mp3` 帶 `Range` 回 206；`/cysd/media/39.webp` 的 content-type 是 `image/webp`
+- [ ] Phase 25 follow-up — 用 Cloud Run 請求紀錄查有沒有人用過含 `%2F`、`..` 的網址，再決定要不要換新的 `GEMINI_API_KEY`、`ADMIN_PASSWORD`、`ADMIN_SESSION_SECRET`（deployer 帳號沒有讀 log 的權限，要用 owner）
+
 
 - [ ] Phase 23 follow-up — 請 Matt 決定 `docs/cysd-idioms.md`「待確認」的 26 個成語要不要排除，並抽查 `docs/cysd-idioms.csv` 的白話解釋
 - [ ] Phase 23 follow-up — 素材放哪裡：情境圖約 100MB、朗讀約 125MB，放進 git 會讓 repo 和 Docker image 變大；另一個選項是 Cloud Storage bucket

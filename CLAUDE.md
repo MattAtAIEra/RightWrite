@@ -30,7 +30,9 @@ pip install openpyxl && python scripts/build_cysd.py   # add --draft while some 
 python scripts/cysd_media.py estimate                   # media still to generate and its cost; images/audio need --yes to call Gemini
 python scripts/cysd_media.py images --batch --limit 150 --yes   # submit images to the Batch API (half price, up to 24 h)
 python scripts/cysd_media.py batch-fetch                # download finished batches into frontend/public/cysd/media
+python scripts/cysd_media.py images --batch --ids 58,243 --redo --yes   # redraw pictures that failed review, even if they are current
 gcloud storage rsync frontend/public/cysd/media gs://rightwrite-data-teamfollowme/cysd/media   # publish media (production reads it from the bucket)
+gcloud storage rsync gs://rightwrite-data-teamfollowme/cysd/media frontend/public/cysd/media   # fresh clone: fetch media first, or build_cysd.py fails
 
 # Calligraphy font subset (re-run after rebuilding backend/idiom_bank.json)
 pip install fonttools brotli && python scripts/build_calligraphy_font.py
