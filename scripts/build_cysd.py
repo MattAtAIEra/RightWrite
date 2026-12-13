@@ -409,12 +409,19 @@ def media_fields(word_id: str, media: dict, narration_text: str, idiom: str, sce
     audio = entry.get("audio", {})
     if (audio.get("file") and narration_text and audio.get("hash") == audio_key(idiom, narration_text)
             and (MEDIA_DIR / audio["file"]).exists()):
-        out["audio"] = MEDIA_URL + audio["file"]
+        out["audio"] = media_url(audio)
     image = entry.get("image", {})
     image_current = image.get("hash") == image_key(idiom, scene) if image.get("hash") else bool(image.get("source"))
     if image.get("file") and image_current and (MEDIA_DIR / image["file"]).exists():
-        out["image"] = MEDIA_URL + image["file"]
+        out["image"] = media_url(image)
     return out
+
+
+def media_url(item: dict) -> str:
+    """網址後面加上這個檔案的版本：後端讓瀏覽器把素材快取 30 天，重畫、重配之後檔名不變，
+    沒有版本的話，學生會一直看到舊的檔案。用產生時間算版本，因為同一段文字重畫時內容 hash 不會變。"""
+    version = content_hash(item.get("hash", ""), item.get("generated_at", ""), item.get("source", ""))[:8]
+    return f"{MEDIA_URL}{item['file']}?v={version}"
 
 
 # ---------------------------------------------------------------- 組合與檢查

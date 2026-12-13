@@ -726,6 +726,33 @@ def register_static_mime_types() -> None:
 
 register_static_mime_types()
 
+# 成語數獨的情境圖與朗讀（約 230MB）不放進 git 和 Docker image，放在 Cloud Storage bucket 的 cysd/media/，
+# Cloud Run 把 bucket 掛在 /data（cloudbuild.yaml），所以從 /data/cysd/media 讀。
+# 本機開發沒有 /data：改用 npm run build 複製到 backend/static/cysd/media 的檔案。
+CYSD_MEDIA_DIR = Path(os.environ.get("CYSD_MEDIA_DIR", "/data/cysd/media"))
+CYSD_MEDIA_NAME = re.compile(r"^\d{1,6}\.(webp|mp3|jpg)$")
+
+
+def cysd_media_file(name: str) -> Path | None:
+    """只接受「《成語典》編號.副檔名」這種檔名，其他一律當成找不到（擋掉 ../ 之類的路徑）。"""
+    if not CYSD_MEDIA_NAME.match(name):
+        return None
+    for folder in (CYSD_MEDIA_DIR, STATIC_DIR / "cysd" / "media"):
+        candidate = folder / name
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+@app.get("/cysd/media/{name}")
+def serve_cysd_media(name: str):
+    path = cysd_media_file(name)
+    if path is None:
+        raise HTTPException(status_code=404)
+    # 關卡資料裡的網址帶 ?v=<版本>（build_cysd.media_url），檔案重新產生後網址就不同，所以可以讓瀏覽器快取久一點
+    return FileResponse(path, headers={"Cache-Control": "public, max-age=2592000"})
+
+
 if STATIC_DIR.exists():
     app.mount("/assets", StaticFiles(directory=STATIC_DIR / "assets"), name="assets")
 

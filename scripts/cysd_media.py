@@ -50,10 +50,13 @@ MP3_KBPS = 40           # 朗讀只有人聲，40 kbps 單聲道就很清楚
 #   gemini-nano-banana-3：文字輸入 1.50、文字與 thinking 輸出 7.50、圖片輸出 30（1K 圖 1,120 token ≈ 0.0336／張）；
 #     Batch 各半價（目前程式只用標準呼叫）
 #   gemini-3.8-flash-tts：文字輸入 0.50、音訊輸出 9（2027-01-01 起各漲成 1、18），音訊每秒 25 token
+IMAGE_THINKING = "minimal"  # 2026-12-14 實測：thinking 從每張 800～1,850 token 降到約 500，畫面品質看不出差別
+BATCH_STATE = cfg.ROOT / "scripts" / "cysd_batches.json"  # 送出的 batch 工作（名稱、狀態、包含哪些成語）
 PRICE = {
     "image": {"prompt": 1.50, "thoughts": 7.50, "text_out": 7.50, "image_out": 30.0},
     "audio": {"prompt": 0.50, "audio_out": 9.0},
 }
+BATCH_DISCOUNT = 0.5  # Batch API 是標準價的一半（Gemini API 計價頁）
 DEFAULT_USAGE = {"image": {"prompt": 300, "image_out": 1120, "thoughts": 0}, "audio_tokens_per_second": 25}
 VOICE_CHOICES = ["Sulafat", "Despina", "Kore", "Achird", "Charon", "Puck"]
 SAMPLE_TEXT = "守株待兔。意思是：比喻不肯努力，只想等好運氣自己送上門。例句：考試前不念書，只希望題目都猜對，就像守株待兔一樣。"
@@ -138,10 +141,11 @@ def measured(manifest: dict, kind: str) -> dict | None:
     return {k: sum(r.get(k, 0) for r in rows) / len(rows) for k in keys} | {"n": len(rows)}
 
 
-def image_cost(u: dict) -> float:
+def image_cost(u: dict, batch: bool = False) -> float:
     p = PRICE["image"]
-    return (u.get("prompt", 0) * p["prompt"] + u.get("thoughts", 0) * p["thoughts"]
+    cost = (u.get("prompt", 0) * p["prompt"] + u.get("thoughts", 0) * p["thoughts"]
             + u.get("text_out", 0) * p["text_out"] + u.get("image_out", 0) * p["image_out"]) / 1e6
+    return cost * (BATCH_DISCOUNT if batch else 1)
 
 
 def audio_cost(u: dict) -> float:
@@ -153,14 +157,17 @@ def hanzi_count(text: str) -> int:
     return len(re.findall(r"[一-鿿]", text))
 
 
-def estimate(jobs: list[dict], kind: str, manifest: dict) -> str:
+def estimate(jobs: list[dict], kind: str, manifest: dict, batch: bool = False) -> str:
     if not jobs:
         return "0 個，不用花錢"
     m = measured(manifest, kind)
     if kind == "image":
-        u = m or DEFAULT_USAGE["image"]
-        each = image_cost(u)
-        note = f"依已產生的 {m['n']} 張實測平均" if m else "依官方每張 1,120 個圖片 token 估算（還沒有實測）"
+        u = dict(m or DEFAULT_USAGE["image"])
+        if batch or IMAGE_THINKING == "minimal":
+            u["thoughts"] = min(u.get("thoughts", 0), 560)  # minimal thinking 實測約 480～560 token
+        each = image_cost(u, batch)
+        note = (f"依已產生的 {m['n']} 張實測平均" if m else "依官方每張 1,120 個圖片 token 估算（還沒有實測）") + \
+            f"，thinking {IMAGE_THINKING}" + ("，Batch 半價" if batch else "")
         return f"{len(jobs)} 張 × US${each:.4f} ≈ US${each * len(jobs):.2f}（{note}；不含重畫）"
     chars = sum(hanzi_count(j["narration"]) for j in jobs)
     rate = 3.26  # 範本 39 段實測：每秒 3.26 字
@@ -250,11 +257,19 @@ def usage_of(response: dict, kind: str) -> dict:
 
 
 def make_image(job: dict, key: str) -> dict:
+    response = gemini(cfg.IMAGE_MODEL, image_request(job), key)
+    return save_image(job, response, batch=False)
+
+
+def image_request(job: dict) -> dict:
+    return {"contents": [{"parts": [{"text": cfg.image_prompt(job["idiom"], job["scene"])}]}],
+            "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": {"aspectRatio": cfg.IMAGE_ASPECT},
+                                 "thinkingConfig": {"thinkingLevel": IMAGE_THINKING}}}
+
+
+def save_image(job: dict, response: dict, batch: bool) -> dict:
     from PIL import Image
 
-    body = {"contents": [{"parts": [{"text": cfg.image_prompt(job["idiom"], job["scene"])}]}],
-            "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": {"aspectRatio": cfg.IMAGE_ASPECT}}}
-    response = gemini(cfg.IMAGE_MODEL, body, key)
     raw, _ = inline_data(response)
     pic = Image.open(io.BytesIO(raw)).convert("RGB")
     original = f"{pic.width}×{pic.height}"
@@ -264,7 +279,7 @@ def make_image(job: dict, key: str) -> dict:
     pic.save(cfg.MEDIA_DIR / name, "WEBP", quality=80, method=6)
     usage = usage_of(response, "image")
     return {"file": name, "hash": job["hash"], "model": cfg.IMAGE_MODEL, "original_size": original,
-            "usage": usage, "cost_usd": round(image_cost(usage), 5),
+            "thinking": IMAGE_THINKING, "batch": batch, "usage": usage, "cost_usd": round(image_cost(usage, batch), 5),
             "generated_at": datetime.now().isoformat(timespec="seconds")}
 
 
@@ -364,6 +379,165 @@ def run_voices(args) -> None:
         print(f"  ✓ {v}：{seconds:.1f} 秒、音訊 {usage.get('audio_out')} token")
 
 
+# ---------------------------------------------------------------- Batch（情境圖）
+
+def http_json(method: str, url: str, key: str, body: dict | None = None, headers: dict | None = None,
+              data: bytes | None = None, want_headers: bool = False):
+    req = urllib.request.Request(url, method=method, data=data if data is not None else
+                                 (json.dumps(body).encode("utf-8") if body is not None else None),
+                                 headers={"x-goog-api-key": key, **({"Content-Type": "application/json"} if body is not None else {}),
+                                          **(headers or {})})
+    try:
+        with urllib.request.urlopen(req, timeout=600, context=_ssl()) as res:
+            raw = res.read()
+            parsed = json.loads(raw.decode("utf-8")) if raw and raw[:1] in (b"{", b"[") else raw
+            return (parsed, dict(res.headers)) if want_headers else parsed
+    except urllib.error.HTTPError as exc:
+        raise ApiError(exc.code, f"HTTP {exc.code}：{exc.read().decode('utf-8', 'replace')[:400]}") from None
+
+
+def download(url: str, key: str, dest: Path) -> None:
+    req = urllib.request.Request(url, headers={"x-goog-api-key": key})
+    tmp = dest.with_suffix(".part")
+    with urllib.request.urlopen(req, timeout=600, context=_ssl()) as res, tmp.open("wb") as f:
+        while chunk := res.read(1 << 20):
+            f.write(chunk)
+    tmp.rename(dest)
+
+
+def upload_jsonl(path: Path, key: str) -> str:
+    """Files API 的 resumable upload，回傳 files/... 名稱。"""
+    size = path.stat().st_size
+    _, headers = http_json("POST", "https://generativelanguage.googleapis.com/upload/v1beta/files", key,
+                           body={"file": {"display_name": path.name}}, want_headers=True,
+                           headers={"X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start",
+                                    "X-Goog-Upload-Header-Content-Length": str(size),
+                                    "X-Goog-Upload-Header-Content-Type": "application/jsonl"})
+    upload_url = {k.lower(): v for k, v in headers.items()}["x-goog-upload-url"]
+    result = http_json("POST", upload_url, key, data=path.read_bytes(),
+                       headers={"Content-Length": str(size), "X-Goog-Upload-Offset": "0",
+                                "X-Goog-Upload-Command": "upload, finalize"})
+    return result["file"]["name"]
+
+
+def batch_info(job: dict) -> tuple[str, str | None]:
+    """batch 工作的狀態與結果檔名稱。文件裡的欄位位置有兩種寫法，兩種都接受。"""
+    meta = job.get("metadata") or {}
+    state = job.get("state") or meta.get("state") or ("JOB_STATE_SUCCEEDED" if job.get("done") else "")
+    state = state.replace("BATCH_STATE_", "JOB_STATE_")  # 實際回傳 BATCH_STATE_*，文件寫 JOB_STATE_*（2026-12-14）
+    out = ((job.get("dest") or {}).get("fileName") or (job.get("response") or {}).get("responsesFile")
+           or (meta.get("output") or {}).get("responsesFile") or ((meta.get("dest") or {}).get("fileName")))
+    return state, out
+
+
+def run_batch_create(args) -> None:
+    words, kid = load_words()
+    manifest = load_manifest()
+    jobs, blocked = todo(words, kid, manifest, "image")
+    pending = cfg.load_json(BATCH_STATE, {"batches": []})
+    waiting = {i for b in pending["batches"] if b.get("status") not in ("fetched", "failed") for i in b["ids"]}
+    jobs = [j for j in jobs if j["id"] not in waiting]  # 已經在別的 batch 裡等結果的不重送
+    if args.ids:
+        wanted = set(args.ids.split(","))
+        jobs = [j for j in jobs if j["id"] in wanted]
+    if args.limit:
+        jobs = jobs[: args.limit]
+    print(f"情境圖（Batch）：要產生 {estimate(jobs, 'image', manifest, batch=True)}")
+    if waiting:
+        print(f"  另有 {len(waiting)} 張已經在送出的 batch 裡等結果（scripts/cysd_batches.json）")
+    if not jobs or not args.yes:
+        if jobs:
+            print("  沒有加 --yes，不呼叫 API。")
+        return
+    key, _ = api_key()
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    path = Path(f"/tmp/cysd-batch-{stamp}.jsonl")
+    with path.open("w", encoding="utf-8") as f:
+        for j in jobs:
+            f.write(json.dumps({"key": j["id"], "request": image_request(j)}, ensure_ascii=False) + "\n")
+    file_name = upload_jsonl(path, key)
+    created = http_json("POST", f"{API_ROOT}/models/{cfg.IMAGE_MODEL}:batchGenerateContent", key,
+                        body={"batch": {"display_name": f"cysd-images-{stamp}", "input_config": {"file_name": file_name}}})
+    name = created.get("name") or (created.get("metadata") or {}).get("name")
+    pending["batches"].append({"name": name, "input_file": file_name, "created_at": datetime.now().isoformat(timespec="seconds"),
+                               "model": cfg.IMAGE_MODEL, "thinking": IMAGE_THINKING, "status": "submitted",
+                               "ids": [j["id"] for j in jobs], "hashes": {j["id"]: j["hash"] for j in jobs}})
+    BATCH_STATE.write_text(json.dumps(pending, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"已送出 batch {name}（{len(jobs)} 張）。官方說最多 24 小時內完成；用 batch-fetch 查狀態並下載結果。")
+
+
+def run_batch_fetch(args) -> None:
+    pending = cfg.load_json(BATCH_STATE, {"batches": []})
+    open_batches = [b for b in pending["batches"] if b.get("status") not in ("fetched", "failed")]
+    if not open_batches:
+        print("沒有等待中的 batch。")
+        return
+    key, _ = api_key()
+    words, _ = load_words()
+    manifest = load_manifest()
+    for b in open_batches:
+        job = http_json("GET", f"{API_ROOT}/{b['name']}", key)
+        state, out = batch_info(job)
+        print(f"{b['name']}：{state or '（沒有狀態欄位）'}，{len(b['ids'])} 張")
+        if args.verbose:
+            print(json.dumps({k: v for k, v in job.items() if k != "response"}, ensure_ascii=False)[:1500])
+        if state in ("JOB_STATE_FAILED", "JOB_STATE_CANCELLED", "JOB_STATE_EXPIRED"):
+            b["status"] = "failed"
+            continue
+        if state != "JOB_STATE_SUCCEEDED":
+            continue
+        if not out:
+            print("  已完成，但回應裡找不到結果檔的欄位；用 --verbose 看完整回應。")
+            continue
+        # 結果檔每張圖約 3MB（base64），一批幾百張就是 1GB 上下：先串流存到磁碟，再一行一行解析，
+        # 解析出錯時不用重新下載（也不用重花錢）。
+        local = Path(f"/tmp/{b['name'].replace('/', '-')}.jsonl")
+        if not local.exists():
+            download(f"https://generativelanguage.googleapis.com/download/v1beta/{out}:download?alt=media", key, local)
+        ok = bad = 0
+        spent = 0.0
+        seen = set()
+        with local.open(encoding="utf-8") as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                item = json.loads(line)
+                # 一定要靠 key 對應成語：結果的順序沒有保證，照順序對應的話，圖可能配到別的成語
+                wid = item.get("key") or (item.get("metadata") or {}).get("key")
+                if wid not in b["hashes"]:
+                    bad += 1
+                    print(f"  ✗ 結果裡的 key {wid!r} 不在這個 batch 裡，略過")
+                    continue
+                seen.add(wid)
+                w = words.get(wid)
+                if "error" in item or not w:
+                    bad += 1
+                    print(f"  ✗ {wid}：{json.dumps(item.get('error', '關卡資料裡找不到這個成語'), ensure_ascii=False)[:200]}")
+                    continue
+                try:
+                    result = save_image({**w, "hash": b["hashes"][wid]}, item.get("response") or item, batch=True)
+                except (ApiError, OSError) as exc:
+                    bad += 1
+                    print(f"  ✗ {wid} {w['idiom']}：{exc}")
+                    continue
+                manifest["items"].setdefault(wid, {"idiom": w["idiom"]})["image"] = result
+                spent += result["cost_usd"]
+                ok += 1
+        missing = [i for i in b["ids"] if i not in seen]
+        if missing:
+            bad += len(missing)
+            print(f"  ✗ 結果裡沒有這 {len(missing)} 張：{', '.join(missing[:20])}")
+        save_manifest(manifest)
+        if bad:
+            print(f"  結果檔留在 {local}，方便檢查失敗原因")
+        else:
+            local.unlink()
+        b["status"] = "fetched"
+        b["fetched"] = {"ok": ok, "failed": bad, "cost_usd": round(spent, 4), "at": datetime.now().isoformat(timespec="seconds")}
+        print(f"  下載完成：成功 {ok} 張、失敗 {bad} 張，約 US${spent:.2f}（Batch 半價）。失敗的再送一次 images --batch 會補做。")
+    BATCH_STATE.write_text(json.dumps(pending, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
 CHECK_MODEL = "gemini-3.8-flash"
 CHECK_OUT = cfg.ROOT / "docs" / "cysd-reading-check.json"
 
@@ -434,7 +608,9 @@ def run_check(args) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="成語數獨的素材產生程式")
-    parser.add_argument("command", choices=["key", "estimate", "voices", "images", "audio", "check"])
+    parser.add_argument("command", choices=["key", "estimate", "voices", "images", "audio", "check", "batch-fetch"])
+    parser.add_argument("--batch", action="store_true", help="情境圖改用 Batch API（半價，最多 24 小時）")
+    parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--ids", default="")
     parser.add_argument("--workers", type=int, default=4)
@@ -456,6 +632,10 @@ def main() -> None:
         run_voices(args)
     elif args.command == "check":
         run_check(args)
+    elif args.command == "batch-fetch":
+        run_batch_fetch(args)
+    elif args.command == "images" and args.batch:
+        run_batch_create(args)
     else:
         run("image" if args.command == "images" else "audio", args)
 

@@ -1,0 +1,26 @@
+{
+  "batches": [
+    {
+      "name": "batches/ggnsfixl9nzjakdn1834ge36j6oduowqz76i",
+      "input_file": "files/wqijiaaoxoua",
+      "created_at": "2026-12-14T00:22:01",
+      "model": "gemini-nano-banana-3",
+      "thinking": "minimal",
+      "status": "fetched",
+      "ids": [
+        "967",
+        "1338"
+      ],
+      "hashes": {
+        "967": "a4cb5e030a6b3fae",
+        "1338": "a161c08e38ca94b8"
+      },
+      "fetched": {
+        "ok": 2,
+        "failed": 0,
+        "cost_usd": 0.0379,
+        "at": "2026-12-14T00:31:48"
+      }
+    }
+  ]
+}
