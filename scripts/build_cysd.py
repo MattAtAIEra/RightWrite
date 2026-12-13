@@ -49,17 +49,17 @@ OUT_TABLE = ROOT / "docs" / "cysd-idioms.csv"
 TTS_MODEL = "gemini-3.8-flash-tts"
 TTS_LANGUAGE = "cmn-TW"
 TTS_VOICE = "Sulafat"   # 整批配音前先請 Matt 試聽選定（全域規則）
-IMAGE_MODEL = "gemini-3.1-flash-image"
+IMAGE_MODEL = "gemini-nano-banana-3"   # 2026-12-13 Matt 指定；1K 圖每張約 US$0.0336，是 3.1 Flash Image 的一半
 IMAGE_ASPECT = "4:3"
 IMAGE_STYLE = ("畫風：溫暖柔和的水彩兒童繪本插畫，線條圓潤、色彩明亮清新，適合國小學生。橫幅構圖，人物表情清楚。"
                "畫面中不要出現任何文字、字母、數字、印章或簽名。")
 
+PREFERRED_SIDE = 6  # 自動分組先找 6×6 以內的排法（手機寬 360px 一格還有 50px）；找不到才接受更大的，不會因此擋掉成語
 PAGE_SIZE = 24      # 關卡列一頁 24 關（桌機 12 欄 × 2 列），每頁一個 JSON 檔，切換頁面時才下載
 MIN_FAMILIAR = 2       # 國小年段只收「偶爾看到」以上的成語；少見的只放全區
 LOW_MAX_AGE = 3        # 一二年級：看得懂的年級 ≤ 3，字都在二年級以前教過（注音開著，三年級懂的成語也讀得來）
 HIGH_MIN_FAMILIAR = 3  # 五六年級只收很常見的成語，國小三個年段合計約 880 個（情境圖的數量）
 
-MAX_SIDE = 6  # 盤面最多 6×6：手機寬 360px 時一格還有 50px 左右，小朋友的手指點得到
 # 生字表從一上第 1 課開始，但一上前十週教注音，一～十、犬這些字沒有列在生字表裡（memory：生字表有缺口）
 FIRST_GRADE_EXTRA = "一二三四五六七八九十犬"
 TIERS = {  # givens：每個交叉成語「沒有和別的成語共用的格子」裡先給幾個字；decoys：字盤多放幾個用不到的字
@@ -119,7 +119,11 @@ class Moe:
         self.main = {r["成語"]: r for r in records
                      if r.get("主條成語／非主條成語") == "主條成語" and len(r["成語"]) == 4}
 
+    overrides: dict[str, list[str]] = {}  # scripts/cysd_selection.json 的 zhuyin_overrides，Matt 指定的讀音
+
     def zhuyin(self, idiom: str) -> list[str]:
+        if idiom in self.overrides:
+            return self.overrides[idiom]
         syllables = [s for s in re.split(r"[\s　]+", main_reading(self.main[idiom]["注音"])) if s]
         if len(syllables) != len(idiom):
             raise ValueError(f"{idiom} 的注音不是四個音節：{syllables}")
@@ -158,7 +162,7 @@ def char_first_grades() -> dict[str, int]:
 
 # ---------------------------------------------------------------- 填字排版（規則和 NTTU 範本相同）
 # 盤面座標：row 由上往下、col 由左往右。成語不是橫的（across）就是直的（down）。合法的盤面：
-#   1. 兩個成語交叉的那一格，字要一樣，讀音也要一樣（兒童版加的：字盤上的注音要對）；同方向的成語不能重疊。
+#   1. 兩個成語交叉的那一格，字要一樣（讀音可以不同，2026-12-13 Matt 指示不檢查）；同方向的成語不能重疊。
 #   2. 任何兩個左右相鄰的格子一定屬於同一個橫的成語，上下相鄰的一定屬於同一個直的成語，
 #      盤面上才不會出現「看起來像一個詞、其實不是」的連續格子。
 
@@ -211,13 +215,13 @@ def build_layout(words: list[str], zhuyin: dict[str, list[str]]) -> list[dict]:
             dr, dc = STEP[turn]
             for i, pos in enumerate(word_cells(row, col, direction)):
                 for j, ch in enumerate(word):
-                    if ch != other[i] or zhuyin[word][j] != zhuyin[other][i]:
+                    if ch != other[i]:
                         continue
                     candidate = placed + [(word, pos[0] - j * dr, pos[1] - j * dc, turn)]
                     if layout_ok(candidate):
                         options.append(candidate)
         if not options:
-            raise ValueError(f"「{word}」和盤面上的成語（{'、'.join(w for w, *_ in placed)}）沒有能交叉、讀音相同的字，"
+            raise ValueError(f"「{word}」和盤面上的成語（{'、'.join(w for w, *_ in placed)}）沒有共同的字，"
                              "或交叉後會碰到別的成語")
 
         def size(p):
@@ -226,8 +230,6 @@ def build_layout(words: list[str], zhuyin: dict[str, list[str]]) -> list[dict]:
 
         placed = min(options, key=size)
     r0, r1, c0, c1 = bounds(placed)
-    if r1 - r0 + 1 > MAX_SIDE or c1 - c0 + 1 > MAX_SIDE:
-        raise ValueError(f"{'、'.join(words)} 排出來是 {r1 - r0 + 1}×{c1 - c0 + 1}，超過 {MAX_SIDE}×{MAX_SIDE}")
     return [{"idiom": w, "row": r - r0, "col": c - c0, "dir": d} for w, r, c, d in placed]
 
 
@@ -304,6 +306,12 @@ def band_of(label: dict, grade: int) -> str | None:
 ALL_BAND = "all"
 
 
+def board_side(placement: list[dict]) -> int:
+    rows = 1 + max(w["row"] + (3 if w["dir"] == "down" else 0) for w in placement)
+    cols = 1 + max(w["col"] + (3 if w["dir"] == "across" else 0) for w in placement)
+    return max(rows, cols)
+
+
 def partition(pool: list[str], zhuyin: dict[str, list[str]], priority, cap_y: int = 15,
               cap_z: int = 25) -> tuple[list[list[str]], list[str]]:
     """把 pool 的成語分成一關 3 個，每個成語只用一次。
@@ -325,30 +333,43 @@ def partition(pool: list[str], zhuyin: dict[str, list[str]], priority, cap_y: in
         if x not in unplaced:
             continue
         near = partners(x) & unplaced
-        found = None
+        found = fallback = None  # found：6×6 以內；fallback：排得出來但比較大，找不到小的才用
         for y in sorted(near, key=order_key)[:cap_y]:
             for z in sorted(((near | partners(y)) & unplaced) - {x, y}, key=order_key)[:cap_z]:
                 trio = sorted([x, y, z], key=lambda w: (-priority(w), w))
                 for words in (trio, [trio[0], trio[2], trio[1]]):
-                    if try_layout(words, zhuyin):
+                    placement = try_layout(words, zhuyin)
+                    if placement and board_side(placement) <= PREFERRED_SIDE:
                         found = words
                         break
+                    if placement and fallback is None:
+                        fallback = words
                 if found:
                     break
             if found:
                 break
+        found = found or fallback
         if found:
             levels.append(found)
             unplaced -= set(found)
+    # 排不進三人組的成語，Matt 指示全部都要放進關卡（2026-12-13）：
+    # 1. 先試著加進某一關，當第 4、第 5 個成語；
+    # 2. 還是不行，就和同區一個有共同字的成語（可以是別關已經用過的）湊成兩個成語的一關；
+    # 3. 同區沒有任何成語和它有共同的字，就自己一關（只有這個成語，沒有交叉）。
     left = []
     for x in sorted(unplaced):
-        for lv in levels:
-            if len(lv) == 3 and try_layout(lv + [x], zhuyin):
-                lv.append(x)
-                break
+        fits = [lv for lv in sorted(levels, key=len) if len(lv) < 5 and try_layout(lv + [x], zhuyin)]
+        small = [lv for lv in fits if board_side(try_layout(lv + [x], zhuyin)) <= PREFERRED_SIDE]
+        target = (small or fits or [None])[0]
+        if target is not None:
+            target.append(x)
         else:
             left.append(x)
-    return levels, left
+    for x in left:
+        partner = next((w for w in sorted(partners(x), key=lambda w: (-priority(w), w))
+                        if try_layout([x, w], zhuyin)), None)
+        levels.append([x, partner] if partner else [x])
+    return levels, []
 
 
 # ---------------------------------------------------------------- 素材
@@ -397,6 +418,7 @@ def build(draft: bool) -> tuple[dict, list[str], dict]:
     first = char_first_grades()
     media = load_media()
     selection = load_json(SELECTION, {})
+    Moe.overrides = {n: list(z) for n, z in selection.get("zhuyin_overrides", {}).items()}
     labels: dict = load_json(CLASSIFICATION, {})
     texts: dict = merged_texts(selection)
     problems: list[str] = []
@@ -665,21 +687,52 @@ def write_review(review: dict, data: dict) -> None:
         b = bands[band["id"]]
         lines.append(f"| {band['name']} | {b['levels']} | {b['idioms']} | {len(review['unplaced'][band['id']])} |")
     in_all = {w["id"] for b in review["bands"] if b["id"] == ALL_BAND for lv in b["levels"] for w in lv["words"]}
+    shape_rows = []
+    kid_occurrences = 0
+    for b in review["bands"]:
+        counts = Counter(len(lv["words"]) for lv in b["levels"])
+        seen = Counter(w["idiom"] for lv in b["levels"] for w in lv["words"])
+        if b["id"] != ALL_BAND:
+            kid_occurrences += sum(seen.values())
+        repeats = "、".join(f"{n}（{c} 次）" for n, c in sorted(seen.items()) if c > 1) or "無"
+        big = sum(1 for lv in b["levels"] if max(lv["rows"], lv["cols"]) > PREFERRED_SIDE)
+        shape_rows.append(f"| {b['name']} | {counts.get(1, 0)} | {counts.get(2, 0)} | {big} | {repeats} |")
     kid_only = sorted({w["idiom"] for b in review["bands"] if b["id"] != ALL_BAND for lv in b["levels"] for w in lv["words"]
                        if w["id"] not in in_all})
     lines += [
         "",
-        f"- 國小三個年段排進關卡的成語合計 {len(kid_ids)} 個。遊戲裡所有排進關卡的成語（國小年段加全區，同一個成語只算一次）"
-        f"共 {len(all_ids)} 個：全區 {len(in_all)} 個，再加上 {len(kid_only)} 個排進國小年段、但在全區排不進關卡的成語"
-        f"（{'、'.join(kid_only)}）。白話解釋還沒寫的有 {len(drafts)} 個。",
+        f"- 國小三個年段排進關卡的成語，同一個成語只算一次，合計 {len(kid_ids)} 個。上表三個年段的數字相加是 "
+        f"{kid_occurrences}，多出的 {kid_occurrences - len(kid_ids)} 次，是下面第 3 步「兩個成語一關」時借用的成語："
+        "同一個成語在同一區出現兩次以上，所以重複計算；三個年段之間沒有重複的成語。",
+        (f"- 遊戲裡所有排進關卡的成語（國小年段加全區，同一個成語只算一次）共 {len(all_ids)} 個，全部都排進了全區的關卡。"
+         if not kid_only else
+         f"- 遊戲裡所有排進關卡的成語（國小年段加全區，同一個成語只算一次）共 {len(all_ids)} 個：全區 {len(in_all)} 個，"
+         f"再加上只排進國小年段的 {len(kid_only)} 個（{'、'.join(kid_only)}）。")
+        + f"白話解釋還沒寫的有 {len(drafts)} 個。",
         f"- 情境圖：國小年段每個成語一張，共 {len(kid_ids)} 張，目前有 {len(has_image & kid_ids)} 張，還要產生 "
         f"{len(kid_ids - has_image)} 張。只出現在全區、沒有放進國小年段的成語，先不畫情境圖。",
         f"- 朗讀：遊戲裡每個成語一段，共 {len(all_ids)} 段，目前有 {len(has_audio)} 段，還要產生 {len(all_ids - has_audio)} 段。",
-        "- 排不進關卡的成語：程式在那一區分組時，沒辦法替它湊成一關。原因有兩種：一是找不到另一個成語能跟它共用一個字、"
-        "而且這個字在兩個成語裡讀音相同，或交叉排列後盤面超過 6×6；二是程式一關一關依序湊，能跟它交叉的成語已經被先湊好的"
-        "關卡用掉了（所以同一個成語可能在國小年段排得進，在成語更多的全區反而排不進）。它們不會出現在那一區的關卡裡，"
-        "那一區也不用替它們準備情境圖和朗讀。"
-        "如果同一個成語在另一區排得進關卡，它還是會出現在另一區的關卡裡。",
+        "",
+        "## 關卡怎麼排",
+        "",
+        "每個沒被排除的成語，在它所屬的每一區（國小年段的成語是它的年段和全區）都會排進關卡。以前程式會略過排不進關卡的成語，"
+        "2026-12-13 起由專案負責人 Matt 決定改成全部都要排進去。程式對每一區依下面的順序排，前一步排不進的成語才進入下一步：",
+        "",
+        f"1. 程式把同一區裡有共同字的成語交叉排列，每 3 個成語排成一關。盤面的長和寬盡量控制在 {PREFERRED_SIDE} 格以內，"
+        "排不下才用更大的盤面。",
+        "2. 程式把剩下的成語加進已經排好的某一關，當那一關的第 4 或第 5 個成語。",
+        "3. 仍然排不進的成語，程式從同一區已經排進關卡的成語裡，找一個和它有共同字的，兩個成語另外組成一關。"
+        "被找來的那個成語因此會在這一區出現兩次以上。",
+        "4. 如果同一區沒有任何成語和它有共同的字，這個成語就單獨成為一關。",
+        "",
+        "兩個成語交叉的那一格，是它們共用的同一個字。這個字在兩個成語裡的讀音可以不同（例如「車」在杯水車薪念ㄐㄩ、"
+        "在車水馬龍念ㄔㄜ），玩家正在填哪一個成語，盤面上就顯示這個字在那個成語裡的注音。",
+        "",
+        "目前各區有下列特殊情況的關卡數，以及在同一區出現兩次以上的成語：",
+        "",
+        f"| 區 | 只有 1 個成語的關卡 | 只有 2 個成語的關卡 | 盤面的長或寬超過 {PREFERRED_SIDE} 格的關卡 | 在這一區出現兩次以上的成語 |",
+        "| --- | --- | --- | --- | --- |",
+        *shape_rows,
         "",
     ]
     if example:
@@ -687,14 +740,16 @@ def write_review(review: dict, data: dict) -> None:
                   f"下面是三四年級第 1 關全部填完後的盤面（遊戲開始時，主角成語「{example['words'][0]['idiom']}」的四格是空的），"
                   "每個字是一格，「．」是沒有格子的空位：", "", "```",
                   *board_lines(example), "```", ""]
-    lines += ["## 排不進關卡的成語", ""]
     if review["no_reading"]:
-        lines.append(f"- 《成語典》替這個成語列了兩種讀音，程式無法判斷每個字該標哪一個注音，所以沒有放進任何關卡"
-                     f"（{len(review['no_reading'])} 個）：" + "、".join(review["no_reading"]))
-    for band in review["bands"]:
-        left = review["unplaced"][band["id"]]
-        if left:
-            lines.append(f"- {band['name']}（{len(left)} 個）：{'、'.join(left)}")
+        lines += ["## 沒有放進關卡的成語", "",
+                  f"- 《成語典》替這個成語列了兩種讀音，程式無法判斷每個字該標哪一個注音"
+                  f"（{len(review['no_reading'])} 個）：" + "、".join(review["no_reading"])
+                  + "。要放回關卡，在 `scripts/cysd_selection.json` 的 `zhuyin_overrides` 指定讀音。", ""]
+    lines += ["## 讀音由人工指定的成語", "",
+              "《成語典》替下面的成語列了兩種讀音，程式不知道該用哪一種，所以由人工指定。指定的讀音用在盤面、字盤和答案卡的注音，"
+              "以及朗讀。要修改或新增，改 `scripts/cysd_selection.json` 的 `zhuyin_overrides`（每個字一個注音），"
+              "再執行一次 `python scripts/build_cysd.py`。", ""]
+    lines += [f"- {n}：{'　'.join(z)}" for n, z in Moe.overrides.items()]
     pending = sorted((n, lb["reason"]) for n, lb in review["labels"].items()
                      if lb.get("offensive", "none") == "none" and "待確認" in lb.get("reason", ""))
     if pending:

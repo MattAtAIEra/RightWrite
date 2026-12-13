@@ -982,6 +982,29 @@ Full-frontend visual redesign. No backend, API, storage, or logic changes. Class
 
 ---
 
+## Phase 24：每個成語都放進關卡、難兄難弟指定讀音、產圖改用 Nano Banana 3
+
+**日期**：2026-12-13
+**觸發**：Matt 看完 `docs/cysd-idioms.md` 後指示：難兄難弟兩個「難」都念四聲；排不進關卡的檢查太嚴格也沒有道理，全部放進關卡，不再設這個檢查；產圖模型改用 `gemini-nano-banana-3`
+
+### 完成項目
+
+1. **難兄難弟**（`scripts/cysd_selection.json` 新增 `zhuyin_overrides`）：《成語典》列了ㄋㄢˊ與ㄋㄢˋ兩種讀音，程式原本拆不出注音而略過。照 Matt 指定念ㄋㄢˋ　ㄒㄩㄥ　ㄋㄢˋ　ㄉㄧˋ，白話解釋寫成「共同患難的朋友」（《成語典》第三個義項，念ㄋㄢˋ時的意思），分在五六年級
+2. **每個成語都放進關卡**（`scripts/build_cysd.py` 的 `partition`、`build_layout`）：拿掉「交叉字兩個成語讀音要相同」與「盤面不超過 6×6」兩個條件。排法依序是：3 個一關（先找 6×6 以內，找不到才接受更大的）→ 加進某一關當第 4、第 5 個 → 和同區一個有共同字的成語湊兩個一關 → 自己一關。結果四區排不進的成語都是 0；新放進來的 16 個成語由主 session 補寫白話文字
+3. **交叉格讀音不同時的注音**（`frontend/src/cysd/engine.ts` 的 `zyBy`、`Game.tsx`）：每一格記下每個成語的讀音，盤面依正在填的成語顯示。目前全區 21 格、五六年級 8 格、三四年級 4 格，一二年級沒有
+4. **產圖模型改成 `gemini-nano-banana-3`**（`build_cysd.py` 的 `IMAGE_MODEL`、`cysd_media.py` 的價格、`gen_portal_banner.py`）：1K 圖每張約 US$0.0336，是原本 `gemini-3.1-flash-image` 的一半；Batch 再半價（程式目前只用標準呼叫）。素材的內容 hash 包含模型名稱，不會和舊紀錄混用
+
+### 對其他模組的影響
+
+- 關卡數變多：一二年級 40 關／113 個、三四年級 146 關／437 個、五六年級 127 關／364 個、全區 542 關／1,633 個；關卡編號整批重排，本機測試的進度會對不上（還沒上線，沒有玩家受影響）
+- 國小年段有 26 個成語在同一區出現兩次（兩個成語一關時借來的成語），12 關只有 1 個成語；26 關盤面是 7 格寬
+
+### 測試結果
+
+- `python scripts/build_cysd.py` 通過；`src/cysd` 單元測試 15 個通過（新增交叉格讀音不同的測試）；`tsc -b`、lint 通過
+
+---
+
 ## TODO
 
 - [ ] Phase 23 follow-up — 請 Matt 決定 `docs/cysd-idioms.md`「待確認」的 26 個成語要不要排除，並抽查 `docs/cysd-idioms.csv` 的白話解釋

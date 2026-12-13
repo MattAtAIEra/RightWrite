@@ -38,7 +38,13 @@ function statusOf(s: GameState): { text: string; tone: "" | "good" | "bad" } {
     case "word-wrong":
       return { text: `${wordLabel(s.level, e.word)}的成語填滿了，可是有字不對。按「檢查」看看是哪一格。`, tone: "bad" };
     case "level-solved":
-      return { text: `通關！這一關的 ${s.level.words.length} 個成語都答對了，主角成語是「${s.level.words[0].idiom}」。`, tone: "good" };
+      return {
+        text:
+          s.level.words.length === 1
+            ? `通關！這一關的成語「${s.level.words[0].idiom}」答對了。`
+            : `通關！這一關的 ${s.level.words.length} 個成語都答對了，主角成語是「${s.level.words[0].idiom}」。`,
+        tone: "good",
+      };
     case "checked":
       return e.wrong
         ? { text: `有 ${e.wrong} 格不對，已經用紅色虛線圈起來。`, tone: "bad" }
@@ -199,7 +205,7 @@ export default function Game(props: Props) {
                     {cell.start + 1}
                   </span>
                 )}
-                <CharZy ch={ch} zy={cell.zy} show={zhuyin} />
+                <CharZy ch={ch} zy={aw !== null && cell.zyBy[aw] ? cell.zyBy[aw] : cell.zy} show={zhuyin} />
               </button>
             );
           })}
@@ -329,7 +335,7 @@ function Intro({ level }: { level: Level }) {
       <h3>怎麼玩</h3>
       <ol className="cz-rules">
         <li>盤面上有 {level.words.length} 個成語。橫的從左讀到右，直的從上讀到下。金色那一排是主角成語。</li>
-        <li>兩個成語交叉的那一格，是它們共用的字。先從已經有字的成語下手，再推出交叉的字。</li>
+        {level.words.length > 1 && <li>兩個成語交叉的那一格，是它們共用的字。先從已經有字的成語下手，再推出交叉的字。</li>}
         <li>點一個空格，再點字盤上的字。每個字只能用一次；交叉的格子再點一次，可以切換橫、直。</li>
         <li>不知道是什麼成語？看「這一關的成語」裡的線索。</li>
       </ol>

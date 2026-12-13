@@ -18,8 +18,10 @@ export interface Cell {
   r: number;
   c: number;
   ch: string;
-  /** 這一格的注音（交叉格兩個成語的讀音一定相同，build_cysd.py 有檢查） */
+  /** 這一格的注音：第一個經過這一格的成語的讀音 */
   zy: string;
+  /** 每個成語在這一格的讀音。交叉格兩個成語的讀音可能不同（例如「車」念ㄐㄩ和ㄔㄜ），畫面依正在填的成語顯示 */
+  zyBy: Record<number, string>;
   /** 這一格屬於哪幾個成語（level.words 的索引） */
   words: number[];
   /** 哪個成語從這一格開始，用來在格子左上角標號碼 */
@@ -98,8 +100,9 @@ export function buildModel(level: Level): Model {
       const r = w.row + (w.dir === "down" ? k : 0);
       const c = w.col + (w.dir === "across" ? k : 0);
       const key = keyOf(r, c);
-      const cell = cells[key] ?? (cells[key] = { key, r, c, ch, zy: w.zhuyin[k] ?? "", words: [], start: null });
+      const cell = cells[key] ?? (cells[key] = { key, r, c, ch, zy: w.zhuyin[k] ?? "", zyBy: {}, words: [], start: null });
       cell.words.push(wi);
+      cell.zyBy[wi] = w.zhuyin[k] ?? "";
       if (k === 0 && cell.start === null) cell.start = wi;
       keys.push(key);
     });

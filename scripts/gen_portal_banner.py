@@ -37,11 +37,11 @@ from cysd_media import ApiError, api_key, gemini, image_cost, inline_data, usage
 ROOT = banners.ROOT
 CANDIDATE_DIR = ROOT / "doc" / "portal-banner-cysd-candidates"
 MANIFEST = ROOT / "scripts" / "portal_banner_media.json"
-MODEL = "gemini-3.1-flash-image"
+MODEL = "gemini-nano-banana-3"
 ASPECT = "4:1"   # 最接近橫幅的 3.64:1；build_portal_banners.py 再從中間左右各裁掉約 4.5%
 CAP_USD = 2.00   # 這支程式所有呼叫累計的上限
-# 每張預估（US$）：圖片輸出 1K 1,120 token、2K 1,680 token × 60／百萬，加上兩張參考圖與提示詞的輸入、thinking 的餘裕
-ESTIMATE_USD = {"1K": 0.075, "2K": 0.11}
+# 每張預估（US$）：Nano Banana 3 圖片輸出 1K 1,120 token、2K 1,680 token × 30／百萬，加上兩張參考圖與提示詞的輸入、thinking 的餘裕
+ESTIMATE_USD = {"1K": 0.045, "2K": 0.065}
 
 # 圖裡要畫的字。Portal.tsx 的 APPS 也用同樣的文字（手機版與螢幕閱讀器看到的是 HTML），兩邊要一起改。
 TEXTS = {

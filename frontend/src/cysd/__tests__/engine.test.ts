@@ -200,3 +200,17 @@ describe("4 個成語的關卡（自動分組時，排不進的成語會被加�
     expect(events[events.length - 1]).toBe("level-solved");
   });
 });
+
+describe("交叉格兩個成語讀音不同", () => {
+  it("每個成語在交叉格的讀音分開記", () => {
+    const lv: Level = {
+      id: "all-x", tier: "進階", givens: 1, decoys: [], rows: 4, cols: 4,
+      words: [
+        word({ idiom: "杯水車薪", role: "main", row: 0, col: 0, dir: "across", zhuyin: ["ㄅㄟ", "ㄕㄨㄟˇ", "ㄐㄩ", "ㄒㄧㄣ"] }),
+        word({ idiom: "車水馬龍", role: "cross", row: 0, col: 2, dir: "down", zhuyin: ["ㄔㄜ", "ㄕㄨㄟˇ", "ㄇㄚˇ", "ㄌㄨㄥˊ"] }),
+      ],
+    };
+    const m = buildModel(lv);
+    expect(m.cells["0,2"].zyBy).toEqual({ 0: "ㄐㄩ", 1: "ㄔㄜ" });
+  });
+});

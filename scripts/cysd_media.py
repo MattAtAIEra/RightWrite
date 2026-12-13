@@ -45,10 +45,11 @@ API_ROOT = "https://generativelanguage.googleapis.com/v1beta"
 IMAGE_WIDTH = 960       # 情境圖縮到這個寬度存成 WebP（答案卡最寬約 34rem，平板的 2 倍像素也夠）
 MP3_KBPS = 40           # 朗讀只有人聲，40 kbps 單聲道就很清楚
 # 價格（US$／100 萬 token，Gemini Developer API 付費層，2026-12-11 查）：
-#   gemini-3.1-flash-image：文字輸入 0.50、文字與 thinking 輸出 3、圖片輸出 60（1K 圖 1,120 token ≈ 0.067／張）
+#   gemini-nano-banana-3：文字輸入 1.50、文字與 thinking 輸出 7.50、圖片輸出 30（1K 圖 1,120 token ≈ 0.0336／張）；
+#     Batch 各半價（目前程式只用標準呼叫）
 #   gemini-3.8-flash-tts：文字輸入 0.50、音訊輸出 9（2027-01-01 起各漲成 1、18），音訊每秒 25 token
 PRICE = {
-    "image": {"prompt": 0.50, "thoughts": 3.0, "text_out": 3.0, "image_out": 60.0},
+    "image": {"prompt": 1.50, "thoughts": 7.50, "text_out": 7.50, "image_out": 30.0},
     "audio": {"prompt": 0.50, "audio_out": 9.0},
 }
 DEFAULT_USAGE = {"image": {"prompt": 300, "image_out": 1120, "thoughts": 0}, "audio_tokens_per_second": 25}
