@@ -48,7 +48,7 @@ OUT_TABLE = ROOT / "docs" / "cysd-idioms.csv"
 # 素材：模型、聲音、畫風都算進內容 hash，任何一項改了，scripts/cysd_media.py 會重做受影響的素材
 TTS_MODEL = "gemini-3.8-flash-tts"
 TTS_LANGUAGE = "cmn-TW"
-TTS_VOICE = "Sulafat"   # 整批配音前先請 Matt 試聽選定（全域規則）
+TTS_VOICE = "Despina"   # 2026-12-13 Matt 試聽 6 種聲音後選定
 IMAGE_MODEL = "gemini-nano-banana-3"   # 2026-12-13 Matt 指定；1K 圖每張約 US$0.0336，是 3.1 Flash Image 的一半
 IMAGE_ASPECT = "4:3"
 IMAGE_STYLE = ("畫風：溫暖柔和的水彩兒童繪本插畫，線條圓潤、色彩明亮清新，適合國小學生。橫幅構圖，人物表情清楚。"
@@ -386,8 +386,14 @@ def image_prompt(idiom: str, scene: str) -> str:
     return f"請畫一張情境圖，說明成語「{idiom}」的意思。畫面：{scene}\n{IMAGE_STYLE}"
 
 
-def audio_key(narration_text: str) -> str:
-    return content_hash(TTS_MODEL, TTS_VOICE, TTS_LANGUAGE, narration_text)
+def tts_text(idiom: str, narration_text: str) -> str:
+    """實際送給 TTS 的文字：tts_spelling 有這個成語時，把朗讀稿裡的成語換成同音、不會念錯的寫法。"""
+    spelling = load_json(SELECTION, {}).get("tts_spelling", {}).get(idiom)
+    return narration_text.replace(idiom, spelling) if spelling else narration_text
+
+
+def audio_key(idiom: str, narration_text: str) -> str:
+    return content_hash(TTS_MODEL, TTS_VOICE, TTS_LANGUAGE, tts_text(idiom, narration_text))
 
 
 def image_key(idiom: str, scene: str) -> str:
@@ -401,7 +407,7 @@ def media_fields(word_id: str, media: dict, narration_text: str, idiom: str, sce
     out = {}
     entry = media.get(word_id, {})
     audio = entry.get("audio", {})
-    if (audio.get("file") and narration_text and audio.get("hash") == audio_key(narration_text)
+    if (audio.get("file") and narration_text and audio.get("hash") == audio_key(idiom, narration_text)
             and (MEDIA_DIR / audio["file"]).exists()):
         out["audio"] = MEDIA_URL + audio["file"]
     image = entry.get("image", {})

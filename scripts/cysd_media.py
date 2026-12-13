@@ -13,6 +13,8 @@
     python scripts/cysd_media.py voices                   用幾種聲音念同一句話，存到 --out 資料夾給人試聽（不進 manifest）
     python scripts/cysd_media.py images --limit 6         產生情境圖（--limit 只做前幾個，試畫用；--ids 39,23 指定成語編號）
     python scripts/cysd_media.py audio --limit 5          產生朗讀音檔
+    python scripts/cysd_media.py check --yes              請 Gemini 聽朗讀開頭的成語，寫出實際念的注音，和《成語典》比對
+                                                          （只查 docs/cysd-idioms.csv 標「讀音要確認」的成語；--ids 指定其他成語）
     加 --yes 才會真的呼叫 API；沒加只印出計畫和預估費用。
 
 金鑰只從環境變數 GEMINI_API_KEY 或 macOS 鑰匙圈（service 名稱 GEMINI_API_KEY）讀取，不讀任何 .env 檔，也不會印出來。
@@ -119,7 +121,7 @@ def todo(words: dict, kid: set[str], manifest: dict, kind: str) -> tuple[list[di
             if not w["narration"]:
                 blocked.append(w["idiom"])
                 continue
-            want = cfg.audio_key(w["narration"])
+            want = cfg.audio_key(w["idiom"], w["narration"])
         if entry.get("hash") == want and (cfg.MEDIA_DIR / entry.get("file", "-")).exists():
             continue
         jobs.append({**w, "hash": want})
@@ -292,7 +294,7 @@ def speak(text: str, voice: str, key: str) -> tuple[bytes, float, dict]:
 
 
 def make_audio(job: dict, key: str) -> dict:
-    mp3, seconds, usage = speak(job["narration"], cfg.TTS_VOICE, key)
+    mp3, seconds, usage = speak(cfg.tts_text(job["idiom"], job["narration"]), cfg.TTS_VOICE, key)
     name = f"{job['id']}.mp3"
     (cfg.MEDIA_DIR / name).write_bytes(mp3)
     chars = hanzi_count(job["narration"])
@@ -362,9 +364,77 @@ def run_voices(args) -> None:
         print(f"  ✓ {v}：{seconds:.1f} 秒、音訊 {usage.get('audio_out')} token")
 
 
+CHECK_MODEL = "gemini-3.8-flash"
+CHECK_OUT = cfg.ROOT / "docs" / "cysd-reading-check.json"
+
+
+def normalize_zy(text: str) -> list[str]:
+    """把注音字串拆成每個字一個音節，去掉空白與標點。"""
+    return [t for t in re.split(r"[\s　,，、。]+", text.strip()) if t]
+
+
+def run_check(args) -> None:
+    """聽寫比對抓不到破音字念錯（「車」念ㄔㄜ或ㄐㄩ，聽寫出來都是「車」），所以請模型寫出實際念的注音。
+    結果寫到 docs/cysd-reading-check.json，不寫 manifest（配音的批次程式可能同時在寫 manifest）。"""
+    import csv
+
+    manifest = load_manifest()
+    zhuyin: dict[str, list[str]] = {}
+    for page in sorted(cfg.PUBLIC_DIR.glob("*-*.json")):
+        for level in json.loads(page.read_text(encoding="utf-8"))["levels"]:
+            for w in level["words"]:
+                zhuyin[w["id"]] = w["zhuyin"]
+    if args.ids:
+        wanted = set(args.ids.split(","))
+    else:
+        rows = csv.DictReader(cfg.OUT_TABLE.open(encoding="utf-8-sig"))
+        wanted = {r["《成語典》編號"] for r in rows if r["讀音要確認"]}
+    jobs = [(wid, manifest["items"][wid]) for wid in sorted(wanted, key=int)
+            if manifest["items"].get(wid, {}).get("audio", {}).get("file")]
+    print(f"要檢查 {len(jobs)} 段朗讀（另有 {len(wanted) - len(jobs)} 個成語還沒有音檔）")
+    if not jobs or not args.yes:
+        if jobs:
+            print("  沒有加 --yes，不呼叫 API。")
+        return
+    key, _ = api_key()
+    results = cfg.load_json(CHECK_OUT, {})
+
+    def listen(job):
+        wid, entry = job
+        idiom = entry.get("idiom", "")
+        audio = (cfg.MEDIA_DIR / entry["audio"]["file"]).read_bytes()
+        # 不告訴模型是哪個成語：告訴它的話，它常照自己記得的念法回答，而不是照實際聽到的（2026-12-14 實測）
+        prompt = ("請仔細聽這段錄音一開頭的前四個音節，用注音符號寫出實際聽到的讀音（包含聲調，一聲不標），"
+                  "四個音節用一個空白分開。只輸出這四個注音，不要其他文字。")
+        body = {"contents": [{"parts": [{"inlineData": {"mimeType": "audio/mp3", "data": base64.b64encode(audio).decode()}},
+                                        {"text": prompt}]}]}
+        response = gemini(CHECK_MODEL, body, key)
+        parts = ((response.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+        heard = normalize_zy("".join(p.get("text", "") for p in parts))
+        return wid, idiom, heard
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
+        for future in concurrent.futures.as_completed([pool.submit(listen, j) for j in jobs]):
+            try:
+                wid, idiom, heard = future.result()
+            except ApiError as exc:
+                print(f"  ✗ {exc}")
+                continue
+            expected = zhuyin.get(wid, [])
+            ok = heard == expected
+            results[wid] = {"idiom": idiom, "expected": expected, "heard": heard, "ok": ok,
+                            "audio_hash": manifest["items"][wid]["audio"]["hash"]}
+            print(f"  {'✓' if ok else '✗'} {idiom}：應念 {' '.join(expected)}；聽到 {' '.join(heard)}")
+    CHECK_OUT.write_text(json.dumps(dict(sorted(results.items(), key=lambda kv: int(kv[0]))), ensure_ascii=False, indent=2)
+                         + "\n", encoding="utf-8")
+    bad = [r["idiom"] for r in results.values() if not r["ok"]]
+    print(f"不一致 {len(bad)} 個：{'、'.join(bad) or '無'}（結果在 {CHECK_OUT.relative_to(cfg.ROOT)}）")
+    print("注意：這是模型聽出來的讀音，可能聽錯；不一致的成語請人工試聽確認，再決定要不要改朗讀稿或重新配音。")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="成語數獨的素材產生程式")
-    parser.add_argument("command", choices=["key", "estimate", "voices", "images", "audio"])
+    parser.add_argument("command", choices=["key", "estimate", "voices", "images", "audio", "check"])
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--ids", default="")
     parser.add_argument("--workers", type=int, default=4)
@@ -384,6 +454,8 @@ def main() -> None:
             print(f"{label}：{estimate(jobs, kind, manifest)}" + (f"；另有 {len(blocked)} 個還沒有文字" if blocked else ""))
     elif args.command == "voices":
         run_voices(args)
+    elif args.command == "check":
+        run_check(args)
     else:
         run("image" if args.command == "images" else "audio", args)
 
