@@ -734,7 +734,9 @@ if STATIC_DIR.exists():
         """Serve the React frontend. 管理介面的頁面只給名單內的 IP，其他人看到 404。"""
         if full_path == auth.ADMIN_PATH.lstrip("/") or full_path.startswith(auth.ADMIN_PATH.lstrip("/") + "/"):
             auth.require_allowed_ip(request)
-        file_path = STATIC_DIR / full_path
-        if file_path.is_file():
+        # 解析後的路徑一定要在 STATIC_DIR 裡面：否則 /..%2Fmain.py 這種網址會讀到後端原始碼，
+        # 也可能讀到容器裡其他檔案（例如掛在 /data 的 bucket）。2026-12-14 發現並修正。
+        file_path = (STATIC_DIR / full_path).resolve()
+        if file_path.is_file() and file_path.is_relative_to(STATIC_DIR.resolve()):
             return FileResponse(file_path)
         return FileResponse(STATIC_DIR / "index.html")
