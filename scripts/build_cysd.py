@@ -71,9 +71,22 @@ TIERS = {  # givens：每個交叉成語「沒有和別的成語共用的格子�
 
 # ---------------------------------------------------------------- 教育部《成語典》
 
+# 《成語典》把電腦字型沒有的字寫成「&代碼.jpg;」，網站上用圖片顯示。代碼大多是教育部自己的編號
+# （zhun3、a04506-002…），不是 Unicode 碼位，不能一律換算；這裡只列逐一查證過、而且出現在關卡裡的字。
+# 其他代碼會留在文字裡，write_review 會把它們列在 docs/cysd-idioms.md，等人工查證後加進來。
+MOE_RARE_CHARS = {
+    # 「咬文嚼字」典源的元代作者秦𥳑夫。Unihan：U+25CD1 反切「古限」（jiǎn）、部首竹＋12 畫、
+    # 日文字義「ふだ」（竹簡），是「簡」的舊寫法（竹字頭下面寫「閒」）。2026-12-14 查證。
+    "&25cd1.jpg;": "\U00025cd1",
+}
+MOE_IMAGE_CHAR = re.compile(r"&[^;&\s]{1,20}\.jpg;")
+
+
 def clean(value: object) -> str:
-    """Excel 匯出的換行是 _x000D_＋\\n，統一成 \\n，去掉每一行頭尾的空白。"""
+    """Excel 匯出的換行是 _x000D_＋\\n，統一成 \\n，去掉每一行頭尾的空白；換回查證過的罕用字。"""
     text = str(value or "").replace("_x000D_", "").replace("\r", "")
+    for code, char in MOE_RARE_CHARS.items():
+        text = text.replace(code, char)
     return "\n".join(line.strip() for line in text.split("\n")).strip()
 
 
@@ -518,6 +531,10 @@ def build(draft: bool) -> tuple[dict, list[str], dict]:
                 name = spot["idiom"]
                 row = moe.main[name]
                 fields = moe.fields(name)
+                unmapped = sorted(set(MOE_IMAGE_CHAR.findall(json.dumps(fields, ensure_ascii=False))))
+                if unmapped:
+                    problems.append(f"{name}：《成語典》原文有用圖片顯示的字 {'、'.join(unmapped)}，"
+                                    "答案卡會直接顯示這串代碼；查證是哪個字後加進 MOE_RARE_CHARS")
                 text = texts.get(name)
                 ok = bool(text and text.get("explain") and text.get("example"))
                 if not ok and not draft:
