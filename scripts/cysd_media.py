@@ -108,8 +108,10 @@ def save_manifest(manifest: dict) -> None:
     cfg.MEDIA_MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def todo(words: dict, kid: set[str], manifest: dict, kind: str) -> tuple[list[dict], list[str]]:
-    """還沒有、或內容改過的素材；第二個回傳值是缺文字（沒有朗讀稿或畫面描述）而不能做的成語。"""
+def todo(words: dict, kid: set[str], manifest: dict, kind: str,
+         redo: frozenset[str] = frozenset()) -> tuple[list[dict], list[str]]:
+    """還沒有、或內容改過的素材；第二個回傳值是缺文字（沒有朗讀稿或畫面描述）而不能做的成語。
+    redo 裡的編號就算已經是最新的也重做（審圖後要重畫的）。"""
     jobs, blocked = [], []
     for wid, w in words.items():
         entry = manifest["items"].get(wid, {}).get(kind, {})
@@ -125,7 +127,7 @@ def todo(words: dict, kid: set[str], manifest: dict, kind: str) -> tuple[list[di
                 blocked.append(w["idiom"])
                 continue
             want = cfg.audio_key(w["idiom"], w["narration"])
-        if entry.get("hash") == want and (cfg.MEDIA_DIR / entry.get("file", "-")).exists():
+        if wid not in redo and entry.get("hash") == want and (cfg.MEDIA_DIR / entry.get("file", "-")).exists():
             continue
         jobs.append({**w, "hash": want})
     return jobs, blocked
@@ -325,7 +327,7 @@ def make_audio(job: dict, key: str) -> dict:
 def run(kind: str, args) -> None:
     words, kid = load_words()
     manifest = load_manifest()
-    jobs, blocked = todo(words, kid, manifest, kind)
+    jobs, blocked = todo(words, kid, manifest, kind, redo_ids(args))
     if args.ids:
         wanted = set(args.ids.split(","))
         jobs = [j for j in jobs if j["id"] in wanted]
@@ -430,10 +432,16 @@ def batch_info(job: dict) -> tuple[str, str | None]:
     return state, out
 
 
+def redo_ids(args) -> frozenset[str]:
+    if args.redo and not args.ids:
+        sys.exit("--redo 要搭配 --ids，指定要重做哪幾個編號")
+    return frozenset(args.ids.split(",")) if args.redo else frozenset()
+
+
 def run_batch_create(args) -> None:
     words, kid = load_words()
     manifest = load_manifest()
-    jobs, blocked = todo(words, kid, manifest, "image")
+    jobs, blocked = todo(words, kid, manifest, "image", redo_ids(args))
     pending = cfg.load_json(BATCH_STATE, {"batches": []})
     waiting = {i for b in pending["batches"] if b.get("status") not in ("fetched", "failed") for i in b["ids"]}
     jobs = [j for j in jobs if j["id"] not in waiting]  # 已經在別的 batch 裡等結果的不重送
@@ -613,6 +621,7 @@ def main() -> None:
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--ids", default="")
+    parser.add_argument("--redo", action="store_true", help="搭配 --ids：已經是最新的也重做（審圖後重畫）")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--yes", action="store_true", help="真的呼叫 API（會花錢）")
     parser.add_argument("--voices", default=",".join(VOICE_CHOICES))
