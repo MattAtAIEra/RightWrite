@@ -716,20 +716,20 @@
       },
       "image": {
         "file": "20.webp",
-        "hash": "f6ed7e4521c73003",
+        "hash": "c3c7a6a838b296aa",
         "model": "gemini-nano-banana-3",
         "original_size": "1152×864",
         "thinking": "minimal",
         "batch": true,
         "usage": {
-          "prompt": 162,
-          "thoughts": 549,
+          "prompt": 165,
+          "thoughts": 524,
           "image_out": 1120,
           "audio_out": 0,
           "text_out": 0
         },
-        "cost_usd": 0.01898,
-        "generated_at": "2026-12-14T05:38:28"
+        "cost_usd": 0.01889,
+        "generated_at": "2026-12-14T18:19:10"
       }
     },
     "21": {
@@ -3359,20 +3359,20 @@
       },
       "image": {
         "file": "104.webp",
-        "hash": "6ed78ea7bfa115f3",
+        "hash": "c24d4693fc06212f",
         "model": "gemini-nano-banana-3",
         "original_size": "1152×864",
-        "thinking": "minimal",
+        "thinking": "high",
         "batch": true,
         "usage": {
-          "prompt": 167,
-          "thoughts": 528,
+          "prompt": 218,
+          "thoughts": 5520,
           "image_out": 1120,
           "audio_out": 0,
           "text_out": 0
         },
-        "cost_usd": 0.01891,
-        "generated_at": "2026-12-14T05:38:28"
+        "cost_usd": 0.03766,
+        "generated_at": "2026-12-14T22:12:02"
       }
     },
     "105": {
@@ -3576,20 +3576,20 @@
       },
       "image": {
         "file": "110.webp",
-        "hash": "e4dc13673636b16e",
+        "hash": "6b109fd1d052e524",
         "model": "gemini-nano-banana-3",
         "original_size": "1152×864",
-        "thinking": "minimal",
+        "thinking": "high",
         "batch": true,
         "usage": {
-          "prompt": 157,
-          "thoughts": 574,
+          "prompt": 213,
+          "thoughts": 4886,
           "image_out": 1120,
           "audio_out": 0,
           "text_out": 0
         },
-        "cost_usd": 0.01907,
-        "generated_at": "2026-12-14T03:45:01"
+        "cost_usd": 0.03528,
+        "generated_at": "2026-12-14T22:12:02"
       }
     },
     "111": {
@@ -12285,20 +12285,20 @@
       "idiom": "畫龍點睛",
       "image": {
         "file": "382.webp",
-        "hash": "61de41e4af5b1bb0",
+        "hash": "4891336f1aedbcdf",
         "model": "gemini-nano-banana-3",
         "original_size": "1152×864",
-        "thinking": "minimal",
+        "thinking": "high",
         "batch": true,
         "usage": {
-          "prompt": 178,
-          "thoughts": 549,
+          "prompt": 200,
+          "thoughts": 6231,
           "image_out": 1120,
           "audio_out": 0,
           "text_out": 0
         },
-        "cost_usd": 0.01899,
-        "generated_at": "2026-12-14T05:38:27"
+        "cost_usd": 0.04032,
+        "generated_at": "2026-12-14T22:12:02"
       },
       "audio": {
         "file": "382.mp3",
@@ -17352,20 +17352,20 @@
       },
       "image": {
         "file": "547.webp",
-        "hash": "0c11691d512b4cd2",
+        "hash": "c257e79c0649d582",
         "model": "gemini-nano-banana-3",
         "original_size": "1152×864",
-        "thinking": "minimal",
+        "thinking": "high",
         "batch": true,
         "usage": {
-          "prompt": 168,
-          "thoughts": 472,
+          "prompt": 189,
+          "thoughts": 5912,
           "image_out": 1120,
           "audio_out": 0,
           "text_out": 0
         },
-        "cost_usd": 0.0187,
-        "generated_at": "2026-12-14T05:38:28"
+        "cost_usd": 0.03911,
+        "generated_at": "2026-12-14T22:12:02"
       }
     },
     "548": {
@@ -25952,20 +25952,20 @@
       },
       "image": {
         "file": "827.webp",
-        "hash": "5514f2ad3a25335a",
+        "hash": "0e5e401815b5075f",
         "model": "gemini-nano-banana-3",
         "original_size": "1152×864",
-        "thinking": "minimal",
+        "thinking": "high",
         "batch": true,
         "usage": {
-          "prompt": 142,
-          "thoughts": 539,
+          "prompt": 186,
+          "thoughts": 3896,
           "image_out": 1120,
           "audio_out": 0,
           "text_out": 0
         },
-        "cost_usd": 0.01893,
-        "generated_at": "2026-12-14T00:55:55"
+        "cost_usd": 0.03155,
+        "generated_at": "2026-12-14T22:12:02"
       }
     },
     "828": {
@@ -28621,20 +28621,20 @@
       },
       "image": {
         "file": "913.webp",
-        "hash": "dd27b18da6783733",
+        "hash": "b0578b84e2c39405",
         "model": "gemini-nano-banana-3",
         "original_size": "1152×864",
         "thinking": "minimal",
         "batch": true,
         "usage": {
-          "prompt": 142,
-          "thoughts": 539,
+          "prompt": 161,
+          "thoughts": 592,
           "image_out": 1120,
           "audio_out": 0,
           "text_out": 0
         },
-        "cost_usd": 0.01893,
-        "generated_at": "2026-12-14T00:55:48"
+        "cost_usd": 0.01914,
+        "generated_at": "2026-12-14T18:19:10"
       }
     },
     "914": {
@@ -29917,20 +29917,20 @@
       "idiom": "畫餅充飢",
       "image": {
         "file": "955.webp",
-        "hash": "dbbe153b9df8b788",
+        "hash": "e6ae5ecec36c403d",
         "model": "gemini-nano-banana-3",
         "original_size": "1152×864",
         "thinking": "minimal",
         "batch": true,
         "usage": {
           "prompt": 188,
-          "thoughts": 557,
+          "thoughts": 451,
           "image_out": 1120,
           "audio_out": 0,
           "text_out": 0
         },
-        "cost_usd": 0.01903,
-        "generated_at": "2026-12-14T05:38:27"
+        "cost_usd": 0.01863,
+        "generated_at": "2026-12-14T18:19:09"
       },
       "audio": {
         "file": "955.mp3",
@@ -41946,20 +41946,20 @@
       },
       "image": {
         "file": "1363.webp",
-        "hash": "6c792e085410c2bf",
+        "hash": "d7f7c246809241bd",
         "model": "gemini-nano-banana-3",
         "original_size": "1152×864",
-        "thinking": "minimal",
+        "thinking": "high",
         "batch": true,
         "usage": {
-          "prompt": 199,
-          "thoughts": 574,
+          "prompt": 209,
+          "thoughts": 2821,
           "image_out": 1120,
           "audio_out": 0,
           "text_out": 0
         },
-        "cost_usd": 0.0191,
-        "generated_at": "2026-12-14T03:50:33"
+        "cost_usd": 0.02754,
+        "generated_at": "2026-12-14T22:12:02"
       }
     },
     "1364": {
@@ -42202,20 +42202,20 @@
       },
       "image": {
         "file": "1371.webp",
-        "hash": "bac93208c11a2b9f",
+        "hash": "a276a8fb4a5735fe",
         "model": "gemini-nano-banana-3",
         "original_size": "1152×864",
         "thinking": "minimal",
         "batch": true,
         "usage": {
-          "prompt": 164,
-          "thoughts": 568,
+          "prompt": 170,
+          "thoughts": 544,
           "image_out": 1120,
           "audio_out": 0,
           "text_out": 0
         },
-        "cost_usd": 0.01905,
-        "generated_at": "2026-12-14T05:38:27"
+        "cost_usd": 0.01897,
+        "generated_at": "2026-12-14T18:19:10"
       }
     },
     "1372": {
@@ -49665,13 +49665,13 @@
         "batch": true,
         "usage": {
           "prompt": 128,
-          "thoughts": 541,
+          "thoughts": 506,
           "image_out": 1120,
           "audio_out": 0,
           "text_out": 0
         },
-        "cost_usd": 0.01892,
-        "generated_at": "2026-12-14T05:38:28"
+        "cost_usd": 0.01879,
+        "generated_at": "2026-12-14T18:19:10"
       }
     },
     "5343": {
@@ -49797,20 +49797,20 @@
       },
       "image": {
         "file": "5366.webp",
-        "hash": "b19d69839612db33",
+        "hash": "273f20a875a26714",
         "model": "gemini-nano-banana-3",
         "original_size": "1152×864",
         "thinking": "minimal",
         "batch": true,
         "usage": {
-          "prompt": 160,
-          "thoughts": 541,
+          "prompt": 168,
+          "thoughts": 573,
           "image_out": 1120,
           "audio_out": 0,
           "text_out": 0
         },
-        "cost_usd": 0.01895,
-        "generated_at": "2026-12-14T05:38:27"
+        "cost_usd": 0.01907,
+        "generated_at": "2026-12-14T18:19:10"
       }
     },
     "5369": {

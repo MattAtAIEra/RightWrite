@@ -2045,6 +2045,78 @@
         "cost_usd": 0.379,
         "at": "2026-12-14T05:38:28"
       }
+    },
+    {
+      "name": "batches/fsiqc62omfv35y64rcaozlo7qgn8q82fpjoy",
+      "input_file": "files/e25lqkvr0bdo",
+      "created_at": "2026-12-14T18:15:26",
+      "model": "gemini-nano-banana-3",
+      "thinking": "minimal",
+      "status": "fetched",
+      "ids": [
+        "955",
+        "382",
+        "913",
+        "5366",
+        "1371",
+        "827",
+        "20",
+        "5338",
+        "1363",
+        "547",
+        "104",
+        "110"
+      ],
+      "hashes": {
+        "955": "e6ae5ecec36c403d",
+        "382": "61de41e4af5b1bb0",
+        "913": "b0578b84e2c39405",
+        "5366": "273f20a875a26714",
+        "1371": "a276a8fb4a5735fe",
+        "827": "d1bd8ddabaddd874",
+        "20": "c3c7a6a838b296aa",
+        "5338": "c8897498c1f8b964",
+        "1363": "366b979ffb537217",
+        "547": "2f4f9c3c5cbe927c",
+        "104": "4a3148dd447667e1",
+        "110": "88a570d4178e5ad8"
+      },
+      "fetched": {
+        "ok": 12,
+        "failed": 0,
+        "cost_usd": 0.2287,
+        "at": "2026-12-14T18:19:11"
+      }
+    },
+    {
+      "name": "batches/j1nca01f8gr0b1ou1xhbq2ycimpk1fh7klbm",
+      "input_file": "files/khj3uf9r6w2p",
+      "created_at": "2026-12-14T20:31:00",
+      "model": "gemini-nano-banana-3",
+      "thinking": "high",
+      "status": "fetched",
+      "ids": [
+        "382",
+        "827",
+        "1363",
+        "547",
+        "104",
+        "110"
+      ],
+      "hashes": {
+        "382": "4891336f1aedbcdf",
+        "827": "0e5e401815b5075f",
+        "1363": "d7f7c246809241bd",
+        "547": "c257e79c0649d582",
+        "104": "c24d4693fc06212f",
+        "110": "6b109fd1d052e524"
+      },
+      "fetched": {
+        "ok": 6,
+        "failed": 0,
+        "cost_usd": 0.2115,
+        "at": "2026-12-14T22:12:02"
+      }
     }
   ]
 }

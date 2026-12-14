@@ -51,6 +51,7 @@ MP3_KBPS = 40           # 朗讀只有人聲，40 kbps 單聲道就很清楚
 #     Batch 各半價（目前程式只用標準呼叫）
 #   gemini-3.8-flash-tts：文字輸入 0.50、音訊輸出 9（2027-01-01 起各漲成 1、18），音訊每秒 25 token
 IMAGE_THINKING = "minimal"  # 2026-12-14 實測：thinking 從每張 800～1,850 token 降到約 500，畫面品質看不出差別
+THINKING_CHOICES = ("minimal", "low", "high")  # --thinking：構圖難、重畫多次還是畫錯的圖，改用 high 再畫一次
 BATCH_STATE = cfg.ROOT / "scripts" / "cysd_batches.json"  # 送出的 batch 工作（名稱、狀態、包含哪些成語）
 PRICE = {
     "image": {"prompt": 1.50, "thoughts": 7.50, "text_out": 7.50, "image_out": 30.0},
@@ -165,7 +166,7 @@ def estimate(jobs: list[dict], kind: str, manifest: dict, batch: bool = False) -
     m = measured(manifest, kind)
     if kind == "image":
         u = dict(m or DEFAULT_USAGE["image"])
-        if batch or IMAGE_THINKING == "minimal":
+        if IMAGE_THINKING == "minimal":
             u["thoughts"] = min(u.get("thoughts", 0), 560)  # minimal thinking 實測約 480～560 token
         each = image_cost(u, batch)
         note = (f"依已產生的 {m['n']} 張實測平均" if m else "依官方每張 1,120 個圖片 token 估算（還沒有實測）") + \
@@ -260,7 +261,7 @@ def usage_of(response: dict, kind: str) -> dict:
 
 def make_image(job: dict, key: str) -> dict:
     response = gemini(cfg.IMAGE_MODEL, image_request(job), key)
-    return save_image(job, response, batch=False)
+    return save_image(job, response, batch=False, thinking=IMAGE_THINKING)
 
 
 def image_request(job: dict) -> dict:
@@ -269,7 +270,7 @@ def image_request(job: dict) -> dict:
                                  "thinkingConfig": {"thinkingLevel": IMAGE_THINKING}}}
 
 
-def save_image(job: dict, response: dict, batch: bool) -> dict:
+def save_image(job: dict, response: dict, batch: bool, thinking: str) -> dict:
     from PIL import Image
 
     raw, _ = inline_data(response)
@@ -281,7 +282,7 @@ def save_image(job: dict, response: dict, batch: bool) -> dict:
     pic.save(cfg.MEDIA_DIR / name, "WEBP", quality=80, method=6)
     usage = usage_of(response, "image")
     return {"file": name, "hash": job["hash"], "model": cfg.IMAGE_MODEL, "original_size": original,
-            "thinking": IMAGE_THINKING, "batch": batch, "usage": usage, "cost_usd": round(image_cost(usage, batch), 5),
+            "thinking": thinking, "batch": batch, "usage": usage, "cost_usd": round(image_cost(usage, batch), 5),
             "generated_at": datetime.now().isoformat(timespec="seconds")}
 
 
@@ -523,7 +524,8 @@ def run_batch_fetch(args) -> None:
                     print(f"  ✗ {wid}：{json.dumps(item.get('error', '關卡資料裡找不到這個成語'), ensure_ascii=False)[:200]}")
                     continue
                 try:
-                    result = save_image({**w, "hash": b["hashes"][wid]}, item.get("response") or item, batch=True)
+                    result = save_image({**w, "hash": b["hashes"][wid]}, item.get("response") or item, batch=True,
+                                        thinking=b.get("thinking", IMAGE_THINKING))
                 except (ApiError, OSError) as exc:
                     bad += 1
                     print(f"  ✗ {wid} {w['idiom']}：{exc}")
@@ -615,6 +617,7 @@ def run_check(args) -> None:
 
 
 def main() -> None:
+    global IMAGE_THINKING
     parser = argparse.ArgumentParser(description="成語數獨的素材產生程式")
     parser.add_argument("command", choices=["key", "estimate", "voices", "images", "audio", "check", "batch-fetch"])
     parser.add_argument("--batch", action="store_true", help="情境圖改用 Batch API（半價，最多 24 小時）")
@@ -622,12 +625,15 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--ids", default="")
     parser.add_argument("--redo", action="store_true", help="搭配 --ids：已經是最新的也重做（審圖後重畫）")
+    parser.add_argument("--thinking", choices=THINKING_CHOICES, default=IMAGE_THINKING,
+                        help="情境圖的 thinking 等級；預設 minimal，構圖一直畫錯的圖可以改用 high")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--yes", action="store_true", help="真的呼叫 API（會花錢）")
     parser.add_argument("--voices", default=",".join(VOICE_CHOICES))
     parser.add_argument("--text", default=SAMPLE_TEXT)
     parser.add_argument("--out", default="cysd-voice-samples")
     args = parser.parse_args()
+    IMAGE_THINKING = args.thinking
     if args.command == "key":
         key, source = api_key()
         print(f"金鑰來源：{source}，末四碼 …{key[-4:]}")
