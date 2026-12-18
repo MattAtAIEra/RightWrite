@@ -1,40 +1,29 @@
 import { useEffect, useRef, useState } from "react";
+import { Icon } from "./Icons";
 import type { Word } from "./types";
 import { ZhuyinMark } from "./Zhuyin";
 
 /**
- * 答對一個成語之後的答案卡：情境圖、四個字和注音、小朋友版的意思、故事、例句，
+ * 答案卡：情境圖、四個字和注音、朗讀、小朋友版的意思、故事、例句，
  * 最後是《成語典》原文（原樣顯示，不改寫）與朗讀稿。
- * 情境圖與朗讀音檔是之後才產生的素材：沒有圖時用成語文字代替；沒有音檔時不顯示朗讀按鈕。
+ * 遊戲中答對一個成語時放在「答案卡」面板裡，整關過了放在通關畫面；按鈕由外面的畫面負責。
+ * 沒有情境圖（只在全區出現的成語不畫圖）時，用大大的成語文字代替；沒有音檔時不顯示朗讀按鈕。
  */
 interface Props {
   word: Word;
-  /** 整關解開、而且這張卡是主角成語：印章寫「通關」 */
-  levelDone: boolean;
-  /** 剛答對時蓋章要有動畫；重新打開已解開的關卡時不用 */
+  /** 情境圖右上角的印章：「答對」「通關」；null 不蓋章 */
+  seal: "答對" | "通關" | null;
+  /** 剛答對時蓋章要有動畫；回頭再看時不用 */
   stamp: boolean;
-  solved: boolean;
-  hints: number;
-  hasNext: boolean;
-  onNext: () => void;
-  onAgain: () => void;
-  onBack: () => void;
 }
 
-const narrow = () => window.matchMedia("(max-width: 900px)").matches;
-
-export default function RevealCard({ word, levelDone, stamp, solved, hints, hasNext, onNext, onAgain, onBack }: Props) {
+export default function RevealCard({ word, seal, stamp }: Props) {
   const isMain = word.role === "main";
   const [imageFailed, setImageFailed] = useState(false);
   const showImage = !!word.image && !imageFailed;
-  const seal = (
-    <div className={`cz-seal${stamp ? " stamp" : ""}`} aria-hidden="true">
-      {levelDone ? "通關" : "答對"}
-    </div>
-  );
 
   return (
-    <article className="cz-sheet cz-reveal">
+    <article className="cz-reveal">
       <figure className="cz-scene">
         <div className="cz-scene-frame">
           {showImage ? (
@@ -42,10 +31,13 @@ export default function RevealCard({ word, levelDone, stamp, solved, hints, hasN
           ) : (
             <div className="cz-scene-empty">
               <span className="cz-scene-big">{word.idiom}</span>
-              <span className="cz-muted">情境圖製作中</span>
             </div>
           )}
-          {seal}
+          {seal && (
+            <div className={`cz-seal${stamp ? " stamp" : ""}`} aria-hidden="true">
+              {seal}
+            </div>
+          )}
         </div>
       </figure>
 
@@ -158,30 +150,11 @@ export default function RevealCard({ word, levelDone, stamp, solved, hints, hasN
         </details>
       )}
 
-      {solved && hints > 0 && <p className="cz-muted">這一關用了 {hints} 次「填一格」。</p>}
-      {solved ? (
-        <div className="cz-next-row">
-          <button type="button" className="cz-btn primary" onClick={onNext}>
-            {hasNext ? "下一關" : "回到第 1 關"}
-          </button>
-          <button type="button" className="cz-btn quiet" onClick={onAgain}>
-            換一個盤面再玩
-          </button>
-        </div>
-      ) : (
-        narrow() && (
-          <div className="cz-next-row">
-            <button type="button" className="cz-btn quiet" onClick={onBack}>
-              回到盤面繼續填
-            </button>
-          </div>
-        )
-      )}
     </article>
   );
 }
 
-/** 預先產生的朗讀音檔（之後才會有）。只有播放、暫停和進度條。 */
+/** 預先產生的朗讀音檔。只有播放、暫停和進度條。 */
 function Listen({ src }: { src: string }) {
   const audio = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -222,7 +195,8 @@ function Listen({ src }: { src: string }) {
   return (
     <div className="cz-listen">
       <button type="button" className="cz-btn primary" onClick={toggle}>
-        {playing ? "暫停" : "朗讀解說"}
+        <Icon name={playing ? "pause" : "speaker"} />
+        {playing ? "暫停" : "聽朗讀"}
       </button>
       <div className="cz-meter" aria-hidden="true">
         <span style={{ width: `${progress * 100}%` }} />

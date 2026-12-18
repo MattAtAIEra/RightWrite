@@ -1,21 +1,32 @@
 /* =====================================================================
    成語數獨（/cysd）
    沿用 index.css 的「墨韻硃砂」設計系統：宣紙底、墨色字、兩套字型（Zen Maru Gothic 介面、霞鶩文楷國字）。
-   顏色語意：赭金＝主角成語、青黛＝選取與玩家填的字、竹綠＝答對、硃砂＝錯誤與印章。
-   格子用米字格（硃砂淡線），和改錯字神器的習字格一致。動畫沉穩，不彈跳。
+   顏色語意：赭金＝主角成語、青黛＝選取與玩家填的字、竹綠＝答對與過關、硃砂＝錯誤、印章與「下一步」。
+   一步一個畫面（Matt 2026-12-19）：選年級、遊戲、關卡地圖；怎麼玩、提示、答案卡是需要時才打開的面板。
+   圖示可以可愛（印章娃娃、盆栽、梅花），但動畫仍然沉穩，不彈跳、不搖晃。
    ===================================================================== */
 
 body[data-app="cysd"] #root {
-  max-width: 1120px;
+  max-width: none;
+  padding: 0;
 }
 
-.cz-page {
-  display: grid;
-  gap: 14px;
+.cz-screen {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.cz-screen :focus-visible,
+.cz-sheet-dialog :focus-visible {
+  outline: 3px solid var(--indigo);
+  outline-offset: 2px;
 }
 
 .cz-loading {
   margin: 120px auto;
+  display: grid;
+  justify-items: center;
+  gap: 16px;
   text-align: center;
   color: var(--ink-soft);
   font-family: var(--font-display);
@@ -23,10 +34,15 @@ body[data-app="cysd"] #root {
 .cz-error {
   color: var(--cinnabar);
 }
-
 .cz-muted {
   color: var(--ink-soft);
   font-size: 0.92rem;
+}
+
+.cz-icon {
+  width: 1.5em;
+  height: 1.5em;
+  flex: none;
 }
 
 /* ---- 米字格（頁首字樣、答案卡） */
@@ -37,7 +53,7 @@ body[data-app="cysd"] #root {
   font-family: var(--font-body);
   color: var(--ink);
   border: 2px solid var(--cinnabar-line);
-  border-radius: 4px;
+  border-radius: 6px;
   background:
     linear-gradient(var(--cinnabar-bg), var(--cinnabar-bg)) center / 100% 1px no-repeat,
     linear-gradient(var(--cinnabar-bg), var(--cinnabar-bg)) center / 1px 100% no-repeat,
@@ -74,259 +90,455 @@ body[data-app="cysd"] #root {
   margin-bottom: 0.12em;
 }
 
-/* ---- 頁首 */
-.cz-masthead {
-  display: grid;
-  gap: 6px;
-  padding-top: 4px;
-  animation: slideUp 0.5s var(--ease) both;
-}
-.cz-back {
-  justify-self: start;
-  font-family: var(--font-display);
-  font-size: 0.9rem;
-  color: var(--ink-soft);
-  text-decoration: none;
-}
-.cz-back:hover {
+/* ---- 按鈕 */
+.cz-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 2.75rem;
+  padding: 4px 18px;
+  border: 2px solid var(--cinnabar);
+  border-radius: 999px;
+  background: var(--card);
   color: var(--cinnabar);
+  font: 700 1rem var(--font-display);
+  cursor: pointer;
+  transition: background 0.15s var(--ease-soft), transform 0.15s var(--ease-soft);
 }
-.cz-brand {
+.cz-btn .cz-icon {
+  width: 1.25em;
+  height: 1.25em;
+}
+.cz-btn.primary {
+  background: var(--cinnabar);
+  color: #fdf7ee;
+}
+.cz-btn.primary:hover:not(:disabled) {
+  background: var(--cinnabar-deep);
+}
+.cz-btn.quiet {
+  border-color: var(--rule-strong);
+  color: var(--ink);
+}
+.cz-btn.quiet:hover:not(:disabled) {
+  background: var(--paper-2);
+}
+.cz-btn.small {
+  min-height: 2.2rem;
+  padding: 2px 12px;
+  font-size: 0.9rem;
+  border-color: var(--bamboo);
+  color: var(--bamboo-deep);
+}
+.cz-btn.big {
+  min-height: 3.3rem;
+  padding: 6px 28px;
+  font-size: 1.15rem;
+}
+.cz-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.cz-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.cz-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 4px;
+  border: none;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: background 0.15s var(--ease-soft), color 0.15s var(--ease-soft);
+}
+.cz-icon-btn:hover:not(:disabled) {
+  background: var(--paper-2);
+  color: var(--ink);
+}
+.cz-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.cz-icon-btn.labeled {
+  gap: 1px;
+  min-width: 3.4rem;
+  padding: 5px 6px 4px;
+  font: 500 0.74rem/1.2 var(--font-display);
+}
+.cz-icon-btn.labeled .cz-icon {
+  width: 1.65rem;
+  height: 1.65rem;
+}
+.cz-icon-btn.flip .cz-icon {
+  transform: scaleX(-1);
+}
+
+/* ---- 印章娃娃與對話框 */
+.cz-guide {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  width: 100%;
+  max-width: 34rem;
+}
+.cz-mascot {
+  width: 3.4rem;
+  height: 3.4rem;
+  flex: none;
+  transform: rotate(-6deg);
+  filter: drop-shadow(0 2px 2px rgba(74, 52, 28, 0.18));
+}
+.cz-bubble {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 3.4rem;
+  margin: 0 0 6px;
+  padding: 8px 14px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 18px;
+  gap: 4px 12px;
+  background: var(--card);
+  border: 2px solid var(--rule);
+  border-radius: 16px;
+  box-shadow: var(--shadow-sm);
+  font-size: 1.02rem;
+  line-height: 1.55;
+}
+.cz-bubble::before {
+  /* 對話框的尾巴，指向左邊的印章娃娃 */
+  content: "";
+  position: absolute;
+  left: -9px;
+  bottom: 12px;
+  width: 14px;
+  height: 14px;
+  background: inherit;
+  border-left: 2px solid;
+  border-bottom: 2px solid;
+  border-color: inherit;
+  transform: rotate(45deg);
+  border-radius: 0 0 0 3px;
+}
+.cz-bubble p {
+  margin: 0;
+}
+.cz-bubble-tag {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  font: 500 0.82rem var(--font-display);
+  color: var(--ink-soft);
+}
+.cz-bubble-clue {
+  width: 100%;
+  font-size: 1.05rem;
+}
+.cz-guide.tone-happy .cz-bubble {
+  border-color: var(--bamboo);
+  background: #eef2e3;
+  color: var(--bamboo-deep);
+  font-weight: 700;
+}
+.cz-guide.tone-oops .cz-bubble {
+  border-color: var(--cinnabar-line);
+  background: #fbefe6;
+  color: var(--cinnabar-deep);
+}
+.cz-guide.tone-think .cz-bubble {
+  border-color: var(--gold);
+}
+.cz-bubble > * {
+  animation: czFade 0.25s var(--ease) both;
+}
+@keyframes czFade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---- 頂端列（遊戲、關卡地圖） */
+.cz-topbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 6px max(10px, env(safe-area-inset-left)) 6px max(10px, env(safe-area-inset-right));
+  border-bottom: 1px solid var(--rule);
+  background: rgba(251, 245, 234, 0.75);
+}
+.cz-topbar-side {
+  display: flex;
+  gap: 2px;
+}
+.cz-topbar-side.end {
+  justify-content: flex-end;
+}
+.cz-topbar-title {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  text-align: center;
+}
+.cz-topbar-title h1 {
+  margin: 0;
+  font: 700 1.35rem/1.15 var(--font-display);
+  white-space: nowrap;
+}
+.cz-topbar-band {
+  margin: 0;
+  font: 500 0.78rem/1.2 var(--font-display);
+  color: var(--ink-soft);
+}
+.cz-pips {
+  display: flex;
+  gap: 5px;
+  margin-top: 2px;
+}
+.cz-pip {
+  width: 0.7rem;
+  height: 0.7rem;
+  border: 2px solid var(--rule-strong);
+  border-radius: 3px;
+  background: var(--card);
+  transition: background 0.3s var(--ease-soft), border-color 0.3s var(--ease-soft);
+}
+.cz-pip.main {
+  border-color: var(--gold);
+  background: var(--gold-bg);
+}
+.cz-pip.done {
+  border-color: var(--bamboo);
+  background: var(--bamboo);
+}
+.cz-zy-glyph {
+  display: grid;
+  place-items: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  border: 2px solid currentColor;
+  border-radius: 7px;
+  font: 700 1rem/1 var(--font-body);
+}
+.cz-zy-toggle[aria-pressed="true"] {
+  color: var(--indigo);
+}
+.cz-zy-toggle[aria-pressed="true"] .cz-zy-glyph {
+  background: var(--indigo);
+  border-color: var(--indigo);
+  color: #fdf7ee;
+}
+
+/* =====================================================================
+   選年級
+   ===================================================================== */
+.cz-home {
+  width: 100%;
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 16px 16px 28px;
+  gap: 22px;
+}
+.cz-back {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 10px 6px 4px;
+  border-radius: 999px;
+  font: 500 0.92rem var(--font-display);
+  color: var(--ink-soft);
+  text-decoration: none;
+}
+.cz-back .cz-icon {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+.cz-back:hover {
+  color: var(--cinnabar);
+  background: var(--paper-2);
+}
+.cz-hero {
+  margin-top: auto; /* 和頁尾的 margin-top: auto 一起，讓標題和年級卡片在畫面中間 */
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+  animation: slideUp 0.5s var(--ease) both;
 }
 .cz-wordmark {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   margin: 0;
   font-weight: 400;
-  font-size: clamp(1.7rem, 6vw, 2.3rem);
+  font-size: clamp(2.2rem, 9vw, 3.4rem);
 }
 .cz-wordmark .cz-box {
   width: 1.45em;
   height: 1.45em;
+  box-shadow: var(--shadow-sm);
 }
-.cz-sub {
-  margin: 0;
-  color: var(--ink-soft);
-  font-size: 1rem;
+.cz-wordmark .cz-box:nth-child(even) {
+  transform: translateY(0.12em);
+}
+.cz-guide.hero {
+  width: auto;
+  max-width: 26rem;
 }
 
-/* ---- 年段 */
-.cz-bands {
+.cz-grades {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  animation: slideUp 0.5s var(--ease) 0.08s both;
+  gap: 16px;
+  animation: slideUp 0.5s var(--ease) 0.1s both;
 }
-.cz-band {
+.cz-grade {
+  --tint: var(--bamboo-bg);
   display: grid;
-  gap: 2px;
-  padding: 10px 8px;
-  border: 1.5px solid var(--rule);
-  border-radius: var(--radius-sm);
-  background: var(--card);
+  grid-template-rows: auto 1fr auto;
+  justify-items: center;
+  gap: 10px;
+  padding: 18px 14px 16px;
+  border: 2px solid var(--rule);
+  border-radius: 22px;
+  background:
+    radial-gradient(circle at 50% 3.6rem, var(--tint) 0 3rem, transparent 3.05rem),
+    var(--card);
+  box-shadow: var(--shadow-sm);
   color: var(--ink);
-  font-family: var(--font-display);
+  text-align: center;
   cursor: pointer;
-  transition: border-color 0.2s var(--ease-soft), background 0.2s var(--ease-soft);
+  transition: transform 0.2s var(--ease), border-color 0.2s var(--ease-soft), box-shadow 0.2s var(--ease-soft);
 }
-.cz-band:hover {
-  border-color: var(--indigo-line);
+.cz-grade.band-high {
+  --tint: var(--gold-bg);
 }
-.cz-band[aria-pressed="true"] {
-  border-color: var(--indigo);
-  background: var(--indigo-bg);
+.cz-grade.band-all {
+  --tint: var(--cinnabar-bg);
 }
-.cz-band-name {
-  font-size: 1.15rem;
-  font-weight: 700;
+.cz-grade:hover {
+  transform: translateY(-3px);
+  border-color: var(--rule-strong);
+  box-shadow: var(--shadow);
 }
-.cz-band-count {
-  font-size: 0.82rem;
+.cz-grade-icon {
+  width: 6rem;
+  height: 6rem;
+}
+.cz-grade-text {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 4px;
+  width: 100%;
+}
+.cz-grade-name {
+  font: 700 1.4rem/1.2 var(--font-display);
+}
+.cz-grade-note {
+  font-size: 0.9rem;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+.cz-progress {
+  width: 100%;
+  max-width: 10rem;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: var(--paper-2);
+  overflow: hidden;
+}
+.cz-progress span {
+  display: block;
+  height: 100%;
+  min-width: 0;
+  border-radius: inherit;
+  background: var(--bamboo);
+}
+.cz-grade-count {
+  font: 500 0.82rem var(--font-display);
   color: var(--ink-soft);
   font-variant-numeric: tabular-nums;
 }
+.cz-grade-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: var(--cinnabar);
+  color: #fdf7ee;
+  font: 700 0.95rem var(--font-display);
+  white-space: nowrap;
+}
+.cz-grade-cta .cz-icon {
+  width: 1.1rem;
+  height: 1.1rem;
+}
 
-/* ---- 關卡列 */
-.cz-levels {
-  display: grid;
-  gap: 4px;
-  animation: slideUp 0.5s var(--ease) 0.14s both;
+.cz-foot {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+  font-size: 0.8rem;
+  color: var(--ink-soft);
 }
-.cz-levels ol {
-  list-style: none;
-  margin: 0;
-  padding: 2px 2px 8px;
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 6rem;
-  gap: 8px;
-  overflow-x: auto;
-  scrollbar-width: thin;
+.cz-foot p {
+  margin: 2px 0;
 }
-@media (min-width: 901px) {
-  .cz-levels ol {
-    grid-auto-flow: row;
-    grid-template-columns: repeat(12, minmax(0, 1fr));
-    overflow-x: visible;
-  }
+.cz-foot a,
+.cz-more a {
+  color: var(--indigo);
 }
-.cz-level {
+
+/* =====================================================================
+   遊戲：盤面在正中央，整個畫面剛好一個螢幕高，不用捲動
+   ===================================================================== */
+.cz-game {
+  height: 100dvh;
+}
+.cz-play {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 12px 14px max(12px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  overflow-y: auto;
+}
+.cz-board-wrap {
+  /* 盤面盡量放大但不超出畫面；螢幕太矮時，每格至少保留約 2.6rem 好點，改成讓整個遊戲區捲動 */
+  flex: 1 1 0;
+  min-height: calc(var(--rows) * 2.6rem + (var(--rows) - 1) * 5px);
   width: 100%;
   display: grid;
-  gap: 2px;
-  padding: 7px 4px;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-sm);
-  background: var(--card);
-  color: var(--ink);
-  cursor: pointer;
-  text-align: center;
-}
-.cz-level-no {
-  font-family: var(--font-display);
-  font-size: 0.78rem;
-  color: var(--ink-soft);
-}
-.cz-level-word {
-  font-family: var(--font-body);
-  font-size: 1.08rem;
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-  color: var(--ink-faint);
-}
-@media (min-width: 901px) {
-  .cz-level-word {
-    font-size: 1rem;
-    letter-spacing: 0;
-  }
-}
-.cz-level.is-solved {
-  border-color: var(--bamboo);
-}
-.cz-level.is-solved .cz-level-word {
-  color: var(--ink);
-}
-.cz-level.is-solved .cz-level-no::after {
-  content: " ✓";
-  color: var(--bamboo);
-  font-weight: 700;
-}
-.cz-level[aria-current="true"] {
-  border: 2px solid var(--indigo);
-  background: var(--indigo-bg);
-}
-.cz-pager {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-}
-.cz-pager .cz-btn {
-  min-height: 2.2rem;
-  padding: 2px 12px;
-}
-.cz-pager-no {
-  font-family: var(--font-display);
-  font-size: 0.88rem;
-  color: var(--ink-soft);
-  font-variant-numeric: tabular-nums;
-}
-.cz-tally {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 0.85rem;
-  color: var(--ink-soft);
-}
-.cz-tally strong {
-  color: var(--ink);
+  place-items: center;
+  container-type: size;
 }
 
-/* ---- 主要區域：左邊盤面，右邊答案卡 */
-.cz-stage {
-  display: grid;
-  grid-template-columns: minmax(0, 30rem) minmax(0, 1fr);
-  gap: 20px 32px;
-  align-items: start;
-  padding-bottom: 12px;
-}
-@media (max-width: 900px) {
-  .cz-stage {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .cz-board {
-    width: min(100%, calc(var(--cols) * 6.2rem));
-  }
-}
-
-.cz-board-panel {
-  display: grid;
-  gap: 12px;
-  min-width: 0;
-}
-.cz-level-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-}
-.cz-level-head h2 {
-  font-family: var(--font-display);
-  font-size: 1.5rem;
-  margin: 0;
-}
-.cz-tier {
-  font-family: var(--font-display);
-  font-size: 0.88rem;
-  color: var(--ink-soft);
-}
-.cz-toggle {
-  margin-left: auto;
-  align-self: center;
-  padding: 4px 12px;
-  border: 1px solid var(--rule-strong);
-  border-radius: 999px;
-  background: var(--card);
-  color: var(--ink-soft);
-  font-family: var(--font-display);
-  font-size: 0.88rem;
-  cursor: pointer;
-}
-.cz-toggle[aria-pressed="true"] {
-  border-color: var(--indigo);
-  background: var(--indigo-bg);
-  color: var(--indigo-deep);
-  font-weight: 700;
-}
-.cz-legend {
-  margin: 0 0 -4px;
-  font-size: 0.95rem;
-  color: var(--ink-soft);
-}
-.cz-swatch {
-  display: inline-block;
-  vertical-align: -0.1em;
-  margin-right: 8px;
-  width: 1.2rem;
-  height: 0.85rem;
-  background: var(--gold-bg);
-  border: 1.5px solid var(--gold);
-  border-radius: 2px;
-}
-
-/* ---- 盤面：稀疏的格子，用 CSS grid 依 row、col 擺放 */
+/* ---- 盤面：稀疏的格子，用 CSS grid 依 row、col 擺放。寬度同時受可用寬度、可用高度、每格最大寬度（--max-cell）限制 */
 .cz-board {
-  --cols: 4;
-  --rows: 4;
+  /* --cols、--rows 由 Game.tsx 設在外層的 .cz-board-wrap */
   --gap: 5px;
+  --max-cell: 5.6rem;
   display: grid;
   grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
   grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
   gap: var(--gap);
-  width: min(100%, calc(var(--cols) * 5rem));
+  width: min(100%, calc(var(--cols) * var(--max-cell)));
+  width: min(100cqw, calc(100cqh * var(--cols) / var(--rows)), calc(var(--cols) * var(--max-cell)));
   aspect-ratio: var(--cols) / var(--rows);
   container-type: inline-size;
   user-select: none;
@@ -346,13 +558,14 @@ body[data-app="cysd"] #root {
   overflow: visible;
   cursor: pointer;
   border: 2px solid var(--cinnabar-line);
-  border-radius: 6px;
+  border-radius: 8px;
   background:
     linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat,
     linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat,
     linear-gradient(45deg, transparent calc(50% - 0.5px), var(--line) 50%, transparent calc(50% + 0.5px)),
     linear-gradient(-45deg, transparent calc(50% - 0.5px), var(--line) 50%, transparent calc(50% + 0.5px)),
     var(--cell-bg);
+  box-shadow: 0 2px 0 rgba(74, 52, 28, 0.08);
   font-family: var(--font-body);
   line-height: 1;
   color: var(--indigo);
@@ -369,14 +582,14 @@ body[data-app="cysd"] #root {
   font-size: 0.46em;
 }
 .cz-cell.in-main {
-  --cell-bg: var(--gold-bg);
+  --cell-bg: #f6ead2;
   border-color: var(--gold);
 }
 .cz-cell.active {
-  --cell-bg: var(--indigo-bg);
+  --cell-bg: #e5e9e6;
 }
 .cz-cell.in-main.active:not(.done) {
-  --cell-bg: var(--gold-bg); /* 主角成語保持金色，看得出是主角；用內框表示「正在填這一個」 */
+  --cell-bg: #f6ead2; /* 主角成語保持金色，看得出是主角；用內框表示「正在填這一個」 */
   box-shadow: inset 0 0 0 2px var(--indigo-line);
 }
 .cz-cell.selected {
@@ -390,10 +603,9 @@ body[data-app="cysd"] #root {
   cursor: default;
 }
 .cz-cell.done {
-  --cell-bg: var(--bamboo-bg);
+  --cell-bg: #e6ecdb;
   border-color: var(--bamboo);
   color: var(--ink);
-  cursor: default;
 }
 .cz-cell.wrong {
   color: var(--cinnabar);
@@ -441,23 +653,25 @@ body[data-app="cysd"] #root {
 .cz-tray {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
+  width: 100%;
 }
 .cz-tile {
   position: relative;
   display: grid;
   place-items: center;
-  width: 3.6rem;
-  height: 3.6rem;
+  width: 3.5rem;
+  height: 3.5rem;
   padding: 0;
-  border: 1.5px solid var(--indigo-line);
-  border-radius: var(--radius-sm);
+  border: 2px solid var(--indigo-line);
+  border-radius: 12px;
   background: var(--card);
   color: var(--indigo);
   font: 400 2.1rem/1 var(--font-body);
   cursor: pointer;
-  box-shadow: var(--shadow-sm);
-  transition: background 0.15s var(--ease-soft), transform 0.15s var(--ease-soft);
+  box-shadow: 0 3px 0 var(--indigo-line);
+  transition: background 0.15s var(--ease-soft), transform 0.15s var(--ease-soft), box-shadow 0.15s var(--ease-soft);
 }
 .cz-tile.with-zy {
   font-size: 1.6rem;
@@ -466,11 +680,12 @@ body[data-app="cysd"] #root {
   background: var(--indigo-bg);
 }
 .cz-tile:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--indigo-line);
 }
 .cz-tile kbd {
   position: absolute;
-  left: 4px;
+  left: 5px;
   top: 3px;
   font: 500 0.62rem var(--font-display);
   color: var(--ink-faint);
@@ -488,84 +703,167 @@ body[data-app="cysd"] #root {
 }
 .cz-tile.erase {
   width: auto;
-  padding: 0 16px;
+  display: inline-flex;
+  gap: 4px;
+  padding: 0 14px;
   border-color: var(--rule-strong);
-  color: var(--ink);
-  font: 500 1rem var(--font-display);
+  box-shadow: 0 3px 0 var(--rule);
+  color: var(--ink-soft);
+  font: 700 0.95rem var(--font-display);
+}
+.cz-tile.erase .cz-icon {
+  width: 1.4rem;
+  height: 1.4rem;
 }
 
-.cz-status {
-  min-height: 1.7em;
-  margin: 0;
-  font-size: 1rem;
+/* ---- 工具按鈕：圖示＋字 */
+.cz-tools {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  max-width: 24rem;
 }
-.cz-status.bad {
-  color: var(--cinnabar);
-}
-.cz-status.good {
-  color: var(--bamboo-deep);
-  font-weight: 700;
-}
-.cz-tools,
-.cz-next-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.cz-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 2.6rem;
-  padding: 4px 16px;
-  border: 1.5px solid var(--cinnabar);
-  border-radius: var(--radius-sm);
-  background: var(--card);
-  color: var(--cinnabar);
-  font: 500 0.98rem var(--font-display);
+.cz-tool {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: var(--ink);
   cursor: pointer;
 }
-.cz-btn.primary {
-  background: var(--cinnabar);
-  color: #fdf7ee;
+.cz-tool-icon {
+  display: grid;
+  place-items: center;
+  width: 2.9rem;
+  height: 2.9rem;
+  border: 2px solid var(--rule-strong);
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: 0 2px 0 var(--rule);
+  transition: background 0.15s var(--ease-soft);
 }
-.cz-btn.primary:hover {
-  background: var(--cinnabar-deep);
+.cz-tool-icon .cz-icon {
+  width: 1.55rem;
+  height: 1.55rem;
 }
-.cz-btn.quiet {
-  border-color: var(--rule-strong);
-  color: var(--ink);
+.cz-tool:first-child .cz-tool-icon {
+  border-color: var(--gold);
+  background: #f8ecd2;
+  color: var(--gold-deep);
+  box-shadow: 0 2px 0 rgba(179, 133, 47, 0.35);
 }
-.cz-btn.quiet:hover:not(:disabled) {
+.cz-tool:hover:not(:disabled) .cz-tool-icon {
   background: var(--paper-2);
 }
-.cz-btn:disabled {
-  opacity: 0.45;
+.cz-tool-label {
+  font: 500 0.8rem var(--font-display);
+  color: var(--ink-soft);
+}
+.cz-tool:disabled {
+  opacity: 0.4;
   cursor: default;
 }
-.cz-keys {
-  margin: -4px 0 0;
-  font-size: 0.82rem;
-  color: var(--ink-faint);
+.cz-tool:focus-visible {
+  outline: none;
 }
-@media (hover: none) {
-  .cz-keys,
-  .cz-tile kbd {
-    display: none; /* 平板、手機沒有實體鍵盤 */
-  }
+.cz-tool:focus-visible .cz-tool-icon {
+  outline: 3px solid var(--indigo);
+  outline-offset: 2px;
 }
 
-/* ---- 線索 */
-.cz-clues {
-  display: grid;
+/* =====================================================================
+   需要時才打開的面板（<dialog>）：手機從下面滑上來，大螢幕在中間
+   ===================================================================== */
+.cz-sheet-dialog {
+  width: 100%;
+  max-width: 100%;
+  max-height: 88dvh;
+  margin: auto 0 0;
+  padding: 0;
+  border: none;
+  border-radius: 22px 22px 0 0;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 -8px 30px rgba(42, 36, 29, 0.2);
+  overflow: hidden;
+}
+.cz-sheet-dialog[open] {
+  animation: czSheetIn 0.3s var(--ease) both;
+}
+.cz-sheet-dialog::backdrop {
+  background: rgba(42, 36, 29, 0.42);
+}
+@keyframes czSheetIn {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+@media (min-width: 700px) {
+  .cz-sheet-dialog {
+    width: min(34rem, 92vw);
+    max-height: 86dvh;
+    margin: auto;
+    border-radius: 22px;
+    box-shadow: var(--shadow-hover);
+  }
+  .cz-sheet-dialog.wide {
+    width: min(40rem, 92vw);
+  }
+}
+.cz-sheet-body {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+}
+.cz-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
+  padding: 10px 10px 8px 20px;
+  border-bottom: 1px solid var(--rule);
 }
-.cz-clues h3,
-.cz-sheet h3 {
+.cz-sheet-head h2 {
   margin: 0;
-  font-family: var(--font-display);
-  font-size: 1.12rem;
+  font: 700 1.25rem var(--font-display);
 }
+.cz-sheet-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px 20px;
+  overscroll-behavior: contain;
+}
+.cz-sheet-foot {
+  padding: 12px 20px max(14px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--rule);
+  background: var(--card-2);
+}
+.cz-sheet-lead {
+  margin: 0 0 12px;
+  color: var(--ink-soft);
+}
+.cz-hint-foot {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+.cz-hint-foot .cz-btn.primary {
+  border-color: var(--gold-deep);
+  background: var(--gold-deep);
+}
+.cz-hint-foot .cz-btn.primary:hover:not(:disabled) {
+  background: #7a5a1d;
+}
+.cz-sheet-foot > .cz-btn {
+  width: 100%;
+}
+
+/* ---- 提示面板：每個成語的題目 */
 .cz-clue-list {
   list-style: none;
   margin: 0;
@@ -577,11 +875,11 @@ body[data-app="cysd"] #root {
   width: 100%;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 2px 10px;
+  gap: 2px 12px;
   align-items: center;
-  padding: 9px 12px;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  border: 2px solid var(--rule);
+  border-radius: 14px;
   background: var(--card);
   color: var(--ink);
   text-align: left;
@@ -591,16 +889,26 @@ body[data-app="cysd"] #root {
   border-color: var(--indigo-line);
 }
 .cz-badge {
-  grid-row: span 2;
-  display: grid;
+  display: inline-grid;
   place-items: center;
-  width: 2.2rem;
-  height: 2.2rem;
+  width: 2.3rem;
+  height: 2.3rem;
   border-radius: 50%;
-  border: 1px solid var(--rule-strong);
+  border: 2px solid var(--rule-strong);
+  background: var(--card);
   font: 700 0.8rem/1 var(--font-display);
   color: var(--ink-soft);
+  flex: none;
 }
+.cz-clue .cz-badge {
+  grid-row: span 2;
+}
+.cz-bubble-tag .cz-badge {
+  width: 2rem;
+  height: 2rem;
+  font-size: 0.72rem;
+}
+.cz-badge.main,
 .cz-clue.is-main .cz-badge {
   background: var(--gold-bg);
   border-color: var(--gold);
@@ -612,28 +920,34 @@ body[data-app="cysd"] #root {
   align-items: baseline;
   gap: 2px 10px;
   font-family: var(--font-body);
-  font-size: 1.25rem;
+  font-size: 1.3rem;
   letter-spacing: 0.16em;
 }
 .cz-pattern small {
-  font: 400 0.78rem var(--font-display);
+  font: 500 0.78rem var(--font-display);
   letter-spacing: 0;
-  color: var(--ink-soft);
+  color: var(--gold-deep);
 }
 .cz-open {
-  font: 500 0.8rem var(--font-display);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: 700 0.82rem var(--font-display);
   letter-spacing: 0;
-  color: var(--indigo);
+  color: var(--bamboo-deep);
+}
+.cz-open .cz-icon {
+  width: 1.1rem;
+  height: 1.1rem;
 }
 .cz-clue-text {
-  font-size: 0.95rem;
+  font-size: 1rem;
   line-height: 1.6;
   color: var(--ink-soft);
 }
 .cz-clue.is-active {
-  border: 2px solid var(--indigo);
+  border-color: var(--indigo);
   background: var(--indigo-bg);
-  padding: 8px 11px;
 }
 .cz-clue.is-solved {
   border-color: var(--bamboo);
@@ -644,35 +958,204 @@ body[data-app="cysd"] #root {
   color: var(--ink);
 }
 
-/* ---- 右邊：說明卡與答案卡 */
-.cz-side {
-  min-width: 0;
-  scroll-margin-top: 12px;
-}
-.cz-sheet {
+/* ---- 怎麼玩 */
+.cz-howto {
   display: grid;
   gap: 16px;
-  padding: 20px 22px 22px;
-  background: var(--card);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  animation: slideUp 0.45s var(--ease) both;
 }
-.cz-sheet p {
+.cz-howto p {
   margin: 0;
 }
-.cz-rules {
+.cz-steps {
   margin: 0;
-  padding-left: 1.3rem;
+  padding-left: 1.4rem;
   display: grid;
-  gap: 6px;
+  gap: 8px;
+  font-size: 1.02rem;
+  line-height: 1.7;
 }
-.cz-peek,
-.cz-chips {
+.cz-steps li::marker {
+  font: 700 1rem var(--font-display);
+  color: var(--cinnabar);
+}
+.cz-legend h3 {
+  margin: 0 0 6px;
+  font: 700 1rem var(--font-display);
+}
+.cz-legend ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 14px;
+  font-size: 0.95rem;
+}
+.cz-legend li {
+  display: flex;
+  align-items: center;
+}
+.cz-swatch {
+  display: inline-block;
+  flex: none;
+  vertical-align: -0.15em;
+  width: 1.2rem;
+  height: 1.2rem;
+  margin: 0 6px 0 2px;
+  border: 2px solid var(--cinnabar-line);
+  border-radius: 4px;
+  background: var(--card);
+}
+.cz-swatch.main {
+  border-color: var(--gold);
+  background: #f6ead2;
+}
+.cz-swatch.active {
+  border-color: var(--cinnabar-line);
+  background: #e5e9e6;
+}
+.cz-swatch.done {
+  border-color: var(--bamboo);
+  background: #e6ecdb;
+}
+.cz-swatch.wrong {
+  border: 2px dashed var(--cinnabar);
+  border-radius: 50%;
+  background: transparent;
+}
+
+/* =====================================================================
+   通關畫面
+   ===================================================================== */
+.cz-result {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  padding: 18px 16px max(28px, env(safe-area-inset-bottom));
+}
+.cz-result > * {
+  max-width: 40rem;
+  margin-left: auto;
+  margin-right: auto;
+}
+.cz-result-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+}
+.cz-result-head h2 {
+  margin: 0;
+  font: 700 1.55rem/1.3 var(--font-display);
+}
+.cz-result-seal {
+  display: grid;
+  place-items: center;
+  width: 4.6rem;
+  height: 4.6rem;
+  flex: none;
+  border-radius: var(--radius-seal);
+  background: var(--cinnabar);
+  color: #fdf7ee;
+  font: 700 1.55rem/1.05 var(--font-body);
+  writing-mode: vertical-rl;
+  letter-spacing: 0.12em;
+  transform: rotate(-8deg);
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.35);
+}
+.cz-result.fresh .cz-result-seal {
+  animation: czStamp 0.4s var(--ease) 0.15s both;
+}
+.cz-result-score {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 4px 0 0;
+  font: 500 0.9rem var(--font-display);
+  color: var(--ink-soft);
+}
+.cz-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+.cz-result-cards {
+  margin-top: 24px;
+  display: grid;
+  gap: 12px;
+}
+.cz-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.cz-tab {
+  display: inline-flex;
+  align-items: baseline;
   gap: 6px;
+  padding: 6px 14px;
+  border: 2px solid var(--rule);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font: 400 1.15rem var(--font-body);
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+.cz-tab small {
+  font: 700 0.72rem var(--font-display);
+  letter-spacing: 0;
+  color: var(--gold-deep);
+}
+.cz-tab.main {
+  border-color: var(--gold);
+}
+.cz-tab[aria-selected="true"] {
+  border-color: var(--indigo);
+  background: var(--indigo);
+  color: #fdf7ee;
+}
+.cz-tab[aria-selected="true"] small {
+  color: #f3dca8;
+}
+.cz-card {
+  padding: 18px 20px 22px;
+  border: 1px solid var(--rule);
+  border-radius: 20px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+/* ---- 梅花評等 */
+.cz-blossoms {
+  display: inline-flex;
+  gap: 2px;
+}
+.cz-blossom {
+  width: 1.6rem;
+  height: 1.6rem;
+}
+.cz-blossom.off {
+  filter: grayscale(1);
+  opacity: 0.25;
+}
+
+/* ---- 答案卡（RevealCard） */
+.cz-reveal {
+  display: grid;
+  gap: 16px;
+}
+.cz-reveal p {
+  margin: 0;
+}
+.cz-reveal h3 {
+  margin: 0;
+  font: 700 1.08rem var(--font-display);
 }
 .cz-chip {
   display: inline-block;
@@ -693,14 +1176,18 @@ body[data-app="cysd"] #root {
   border-color: var(--cinnabar-line);
   color: var(--cinnabar);
 }
-
+.cz-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .cz-scene {
   margin: 0;
 }
 .cz-scene-frame {
   position: relative;
   aspect-ratio: 4 / 3;
-  border-radius: var(--radius-sm);
+  border-radius: 14px;
   overflow: hidden;
   border: 1px solid var(--rule);
   background:
@@ -718,7 +1205,6 @@ body[data-app="cysd"] #root {
   inset: 0;
   display: grid;
   place-content: center;
-  gap: 10px;
   text-align: center;
 }
 .cz-scene-big {
@@ -758,7 +1244,6 @@ body[data-app="cysd"] #root {
     opacity: 0.92;
   }
 }
-
 .cz-answer {
   display: grid;
   gap: 10px;
@@ -787,13 +1272,12 @@ body[data-app="cysd"] #root {
   height: 1.55em;
   font-size: 1em;
 }
-
 .cz-listen {
   display: grid;
   gap: 8px;
   padding: 12px 14px;
   border: 1px solid var(--indigo-line);
-  border-radius: var(--radius-sm);
+  border-radius: 14px;
   background: var(--indigo-bg);
 }
 .cz-listen .cz-btn {
@@ -810,7 +1294,6 @@ body[data-app="cysd"] #root {
   height: 100%;
   background: var(--indigo);
 }
-
 .cz-block {
   display: grid;
   gap: 6px;
@@ -855,34 +1338,303 @@ body[data-app="cysd"] #root {
   margin: 0;
   padding-left: 1.2rem;
 }
-.cz-more a,
-.cz-foot a {
-  color: var(--indigo);
-}
 
-.cz-foot {
-  border-top: 1px solid var(--rule);
-  padding-top: 12px;
-  font-size: 0.82rem;
+/* =====================================================================
+   關卡地圖：一章 24 關沿著蛇行小路排列
+   ===================================================================== */
+.cz-chapters {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 10px 12px 0;
+}
+.cz-chapters p {
+  margin: 0;
+  display: grid;
+  justify-items: center;
+  min-width: 10rem;
+  font-family: var(--font-display);
+}
+.cz-chapters strong {
+  font-size: 1.1rem;
+}
+.cz-chapters span {
+  font-size: 0.8rem;
   color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
 }
-.cz-foot p {
-  margin: 2px 0;
+.cz-chapters .cz-icon-btn {
+  border: 2px solid var(--rule-strong);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--ink);
+}
+.cz-trail-wrap {
+  flex: 1;
+  width: 100%;
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 10px 26px 16px;
+}
+.cz-trail {
+  position: relative;
+  width: 100%;
+}
+.cz-trail-path {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.cz-trail-path path {
+  fill: none;
+  stroke: var(--rule-strong);
+  stroke-width: 4px;
+  stroke-linecap: round;
+  stroke-dasharray: 1 11;
+  vector-effect: non-scaling-stroke;
+}
+.cz-trail-path path.walked {
+  stroke: var(--bamboo);
+  stroke-width: 5px;
+  stroke-dasharray: none;
+  opacity: 0.55;
+}
+.cz-trail-stops {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  position: absolute;
+  inset: 0;
+}
+.cz-stop {
+  --size: 3.4rem;
+  position: absolute;
+  width: 6.4rem;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  transform: translate(-50%, calc(var(--size) / -2));
+  pointer-events: none;
+}
+.cz-stop.next {
+  --size: 4rem;
+}
+.cz-stop button {
+  position: relative;
+  width: var(--size);
+  height: var(--size);
+  display: grid;
+  place-items: center;
+  border: 3px solid var(--rule-strong);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--ink);
+  font: 700 1.15rem/1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 3px 0 rgba(74, 52, 28, 0.12);
+  transition: transform 0.15s var(--ease-soft);
+}
+.cz-stop button:hover {
+  transform: translateY(-2px);
+}
+.cz-stop.done button {
+  border-color: var(--bamboo);
+  background: #e6ecdb;
+  color: var(--bamboo-deep);
+}
+.cz-stop.next button {
+  border-color: var(--cinnabar-deep);
+  background: var(--cinnabar);
+  color: #fdf7ee;
+  font-size: 1.35rem;
+  box-shadow: 0 4px 0 var(--cinnabar-deep);
+}
+.cz-stop.next button::after {
+  /* 下一關：一圈慢慢擴散的光，提醒「從這裡繼續」。畫面上唯一一個自己會動的東西 */
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 3px solid var(--cinnabar);
+  animation: czPulse 2.2s var(--ease-soft) infinite;
+  pointer-events: none;
+}
+@keyframes czPulse {
+  from {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+  to {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+.cz-stop.locked button {
+  border-color: var(--rule);
+  background: var(--paper-2);
+  color: var(--ink-faint);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.cz-stop.locked button:hover {
+  transform: none;
+}
+.cz-stop.current:not(.next) button {
+  outline: 3px solid var(--indigo);
+  outline-offset: 3px;
+}
+.cz-stop-lock {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--card);
+  border: 1.5px solid var(--rule);
+  color: var(--ink-faint);
+}
+.cz-stop-lock .cz-icon {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+.cz-stop-label {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  font: 700 0.85rem/1.2 var(--font-display);
+  color: var(--cinnabar);
+  white-space: nowrap;
+}
+.cz-stop-label .cz-blossom {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+.cz-stop-idiom {
+  font: 400 0.92rem/1.2 var(--font-body);
+  color: var(--ink);
+}
+.cz-guide.map {
+  align-self: center;
+  margin: 0 auto;
+  padding: 4px 16px max(16px, env(safe-area-inset-bottom));
 }
 
-@media (max-width: 520px) {
-  .cz-bands {
-    grid-template-columns: repeat(2, minmax(0, 1fr)); /* 四個區排兩欄，「一二年級」才不會斷成兩行 */
+/* ---- 大螢幕：關卡地圖的圓點放大 */
+@media (min-width: 900px) {
+  .cz-stop {
+    --size: 4rem;
   }
-  .cz-band {
-    padding: 8px 6px;
+  .cz-stop.next {
+    --size: 4.6rem;
   }
-  .cz-sheet {
-    padding: 16px 14px 18px;
+  .cz-stop button {
+    font-size: 1.3rem;
+  }
+}
+
+/* ---- 大螢幕：格子和字卡放大 */
+@media (min-width: 900px) and (min-height: 800px) {
+  .cz-board {
+    --max-cell: 7rem;
+    --gap: 6px;
   }
   .cz-tile {
-    width: 3.3rem;
-    height: 3.3rem;
+    width: 4.1rem;
+    height: 4.1rem;
+    font-size: 2.5rem;
+  }
+  .cz-tile.with-zy {
+    font-size: 1.95rem;
+  }
+}
+
+/* ---- 窄螢幕 */
+@media (max-width: 760px) {
+  .cz-grades {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .cz-grade {
+    padding: 14px 10px 14px;
+    border-radius: 18px;
+  }
+  .cz-grade-icon {
+    width: 4.6rem;
+    height: 4.6rem;
+  }
+  .cz-grade {
+    background:
+      radial-gradient(circle at 50% 2.9rem, var(--tint) 0 2.4rem, transparent 2.45rem),
+      var(--card);
+  }
+  .cz-grade-name {
+    font-size: 1.2rem;
+  }
+  .cz-grade-note {
+    font-size: 0.82rem;
+  }
+  .cz-grade-cta {
+    padding: 6px 12px;
+    font-size: 0.88rem;
+  }
+}
+@media (max-width: 520px) {
+  .cz-home {
+    gap: 16px;
+  }
+  .cz-icon-btn.labeled {
+    min-width: 2.9rem;
+    padding: 4px 3px 3px;
+    font-size: 0.68rem;
+  }
+  .cz-topbar-title h1 {
+    font-size: 1.2rem;
+  }
+  .cz-play {
+    gap: 8px;
+    padding-top: 8px;
+  }
+  .cz-tile {
+    width: 3.1rem;
+    height: 3.1rem;
+    font-size: 1.85rem;
+  }
+  .cz-tile.with-zy {
+    font-size: 1.4rem;
+  }
+  .cz-mascot {
+    width: 2.9rem;
+    height: 2.9rem;
+  }
+  .cz-bubble {
+    min-height: 3rem;
+    padding: 6px 12px;
+    font-size: 0.96rem;
+  }
+  .cz-bubble-clue {
+    font-size: 0.98rem;
+  }
+  .cz-tool-icon {
+    width: 2.6rem;
+    height: 2.6rem;
+  }
+  .cz-stop {
+    --size: 3rem;
+    width: 5.4rem;
+  }
+  .cz-stop.next {
+    --size: 3.5rem;
+  }
+  .cz-trail-wrap {
+    padding: 8px 18px 12px;
   }
   .cz-answer-cells {
     flex-wrap: nowrap;
@@ -891,15 +1643,33 @@ body[data-app="cysd"] #root {
   .cz-answer-cell {
     font-size: 1.6rem;
   }
+  .cz-card {
+    padding: 14px 14px 18px;
+  }
+  .cz-result-head h2 {
+    font-size: 1.3rem;
+  }
+}
+@media (hover: none) {
+  .cz-keys,
+  .cz-tile kbd {
+    display: none; /* 平板、手機沒有實體鍵盤 */
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .cz-board.is-solved .cz-cell.in-main,
   .cz-seal.stamp,
-  .cz-sheet,
-  .cz-masthead,
-  .cz-bands,
-  .cz-levels {
+  .cz-result.fresh .cz-result-seal,
+  .cz-sheet-dialog[open],
+  .cz-bubble > *,
+  .cz-hero,
+  .cz-grades,
+  .cz-stop.next button::after {
     animation: none;
+  }
+  .cz-grade,
+  .cz-stop button {
+    transition: none;
   }
 }
