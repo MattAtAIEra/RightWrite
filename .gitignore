@@ -14,3 +14,6 @@ backend/data/
 # 成語數獨的情境圖與朗讀放在 Cloud Storage bucket（gs://rightwrite-data-teamfollowme/cysd/media/），不進 git
 frontend/public/cysd/media/*.webp
 frontend/public/cysd/media/*.mp3
+
+# 首頁橫幅的 Gemini 候選圖（每張 1.5～5.7MB）；挑定的圖複製成 doc/portal-banner-<app>[-mobile].png 才進 git
+doc/portal-banner-candidates/*.png

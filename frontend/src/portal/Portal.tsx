@@ -3,7 +3,7 @@ import "./portal.css";
 
 /**
  * 入口橫幅，整張是一個連結。
- * - 桌機（641px 以上）：一張 3.64:1 的插畫，標題、說明、標籤和「進入」按鈕都畫在圖裡；下面的 HTML 文字只給螢幕閱讀器。
+ * - 桌機（641px 以上）：一張 4:1 的插畫，標題、說明、標籤和「進入」按鈕都畫在圖裡；下面的 HTML 文字只給螢幕閱讀器。
  * - 手機（640px 以下）：<picture> 換成只有人物的 5:4 插圖，同樣的文字改用 HTML 排在圖下方，字夠大、看得清楚。
  * 圖由 scripts/build_portal_banners.py 產生（<名稱>-1672／-836／-mobile.webp）。三個檔都在才顯示這個入口：
  * 成語數獨的橫幅要先用 scripts/gen_portal_banner.py 畫好，還沒畫之前首頁只有前兩個入口。
@@ -34,7 +34,7 @@ const APPS: AppBanner[] = [
     href: "/yzqj",
     title: "一字千金",
     subtitle: "多人競賽",
-    desc: "掃 QR Code 加入賽局，書法成語裡藏著一個錯字，20 秒內寫出正確的字，比正確率與速度！",
+    desc: "掃 QR Code 加入賽局，書法成語裡藏著一個錯字，18 秒內寫出正確的字，比正確率與速度！",
     tags: ["最多 10 人", "即時筆跡轉播", "成語"],
     tone: "teal",
   },
@@ -101,7 +101,7 @@ export default function Portal() {
                 srcSet={`${app.images.small} 836w, ${app.images.large} 1672w`}
                 sizes="(max-width: 1040px) calc(100vw - 32px), 1008px"
                 width={1672}
-                height={459}
+                height={418}
                 alt=""
                 decoding="async"
               />

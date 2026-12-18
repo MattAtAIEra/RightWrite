@@ -1046,6 +1046,36 @@ Full-frontend visual redesign. No backend, API, storage, or logic changes. Class
 
 ---
 
+## Phase 26：首頁三張入口橫幅全部重畫，桌機版、手機版各一套
+
+**日期**：2026-12-14 產生與挑圖，2026-12-19 Matt 確認選圖
+**觸發**：Matt 看過首頁後說「首頁圖片，建議你全部重新產生新的，桌機、手機各一套」
+
+### 完成項目
+
+1. **桌機版改成 4:1，手機版另外畫**：原本改錯字神器和一字千金的桌機圖，是 Matt 提供的兩張舊橫幅（約 3.64:1），手機版從桌機圖裁出人物；成語數獨沒有橫幅，首頁也就沒有它的入口。現在三張都改由 `scripts/gen_portal_banner.py` 用 Gemini（`gemini-nano-banana-3`）直接畫：
+   - 桌機版 4:1（2K，4096×1024），標題、說明、標籤和「進入」按鈕都畫在圖裡；左右各留畫面寬度約 5% 的空白背景：首頁的入口橫幅有圓角（`portal.css` 的 `border-radius: 22px`），會切掉圖的四個角，所以文字和按鈕不能畫在這裡
+   - 手機版 5:4（1K），只畫人物和場景；畫的時候把挑定的桌機圖當參考圖（`--ref`），兩版的人物才會一致
+   - `build_portal_banners.py` 的桌機輸出尺寸從 1672×459 改成 1672×418（4:1），`Portal.tsx` 的 `<img height>` 跟著改
+2. **候選圖與選圖**：三個工具的桌機版、手機版各畫 2 張候選，共 12 張、US$0.75（每次呼叫的 token 用量與費用記在 `scripts/portal_banner_media.json`）。審圖時請一個沒看過正確文字的 subagent 把圖裡的字逐字抄下來，再和 `gen_portal_banner.py` 的 `APPS[app]["texts"]`（每個工具的標題、說明和標籤，和 `Portal.tsx` 的 `APPS` 相同）逐字比對，找出這些錯誤：
+   - 改錯字神器的兩張桌機圖，卷軸上「美麗。」後面都多一個小圈
+   - 一字千金的兩張桌機圖，「點」下面都只有三點；提示詞要的圖示是「毛筆旁邊一個小小的紅色印章」，沒有指定印章上的字，但模型自己刻了字：一張像「全」字，另一張是看不懂的假篆字。圖上出現沒有意義的字，小朋友會以為是某個字
+   - 成語數獨第 2 張桌機圖多畫了一個 5×5 的格子；第 2 張手機圖在整塊木板上多畫了一片淡紅色格線，看起來像還有別的空格，但盤面應該只有「一心一意」和「心直口快」那幾格
+3. **用程式修圖**（`doc/portal-banner-candidates/retouch-20261214.py`）：改錯字神器第 2 張用旁邊的紙紋蓋掉多出的小圈；一字千金第 2 張把「點」的三點改成四點（擦掉中間那一點，再貼上兩個複製的點），印章內部塗成整塊紅色。最後用的六張複製成 `doc/portal-banner-<app>.png`（桌機）與 `doc/portal-banner-<app>-mobile.png`（手機）：
+   - 桌機：成語數獨第 1 張（`cysd-desktop-20261214-181501-1.png`，沒修）、改錯字神器第 2 張修圖版（`rightwrite-desktop-20261214-181615-2-fixed.png`）、一字千金第 2 張修圖版（`yzqj-desktop-20261214-181658-2-fixed.png`）
+   - 手機：三個工具都用第 1 張（`cysd-mobile-20261214-220749-1.png`、`rightwrite-mobile-20261214-220849-1.png`、`yzqj-mobile-20261214-220931-1.png`），都沒修
+4. **候選圖不進 git**：`doc/portal-banner-candidates/` 裡的 PNG 共約 50MB，加進 `.gitignore`；修圖程式留在 git 裡，記錄每一處擦掉、貼上的座標。候選 PNG 只留在 Matt 這台電腦的 `doc/portal-banner-candidates/`，新 clone 的目錄裡沒有，程式找不到原圖就跑不起來；要在別台電腦重修，先把候選圖複製過去
+
+### 對其他模組的影響
+
+- 成語數獨的首頁入口會顯示了。`Portal.tsx` 要等 `frontend/src/portal/banners/` 裡的 `cysd-1672.webp`、`cysd-836.webp`、`cysd-mobile.webp` 三個檔都在，才顯示這個入口。之前 git 裡沒有這三個檔，所以正式站沒有入口；本機預覽時放過寫著「請勿上線」的同檔名示意圖（沒有進 git），現在已經被正式的圖蓋掉
+
+### 測試結果
+
+- `npm run build` 通過；本機用 Playwright 開 Mac 的 Chrome 截圖：視窗寬度 1280px 與 1366px 下，橫幅都顯示為 1002×251（4:1），手機寬度 360px 下插圖 360×288、圖下的文字讀得清楚
+
+---
+
 ## TODO
 
 - [ ] Phase 25 follow-up — `cysd_media.py check` 無法判斷下面 6 段朗讀的聲調對不對，請 Matt 親自聽，確認念的和《成語典》的注音一致：枕戈待旦、揠苗助長、聽天由命、虛與委蛇、摩頂放踵、簞食瓢飲（檔名見 `docs/cysd-reading-check.json`）。念錯的，在 `cysd_selection.json` 的 `tts_spelling` 換一種只送給 TTS 的寫法，再重新產生朗讀

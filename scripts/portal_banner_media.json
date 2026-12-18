@@ -1,0 +1,245 @@
+{
+  "cap_usd": 5.0,
+  "calls": [
+    {
+      "app": "cysd",
+      "kind": "desktop",
+      "model": "gemini-nano-banana-3",
+      "aspect": "4:1",
+      "size": "2K",
+      "prompt_sha": "ebb55e16dc9a",
+      "ref": null,
+      "usage": {
+        "prompt": 3026,
+        "thoughts": 6972,
+        "image_out": 1680,
+        "audio_out": 0,
+        "text_out": 0
+      },
+      "cost_usd": 0.10723,
+      "generated_at": "2026-12-14T18:15:58",
+      "file": "doc/portal-banner-candidates/cysd-desktop-20261214-181501-1.png",
+      "original_size": "4096x1024"
+    },
+    {
+      "app": "cysd",
+      "kind": "desktop",
+      "model": "gemini-nano-banana-3",
+      "aspect": "4:1",
+      "size": "2K",
+      "prompt_sha": "ebb55e16dc9a",
+      "ref": null,
+      "usage": {
+        "prompt": 3026,
+        "thoughts": 1112,
+        "image_out": 1680,
+        "audio_out": 0,
+        "text_out": 0
+      },
+      "cost_usd": 0.06328,
+      "generated_at": "2026-12-14T18:16:14",
+      "file": "doc/portal-banner-candidates/cysd-desktop-20261214-181501-2.png",
+      "original_size": "4096x1024"
+    },
+    {
+      "app": "rightwrite",
+      "kind": "desktop",
+      "model": "gemini-nano-banana-3",
+      "aspect": "4:1",
+      "size": "2K",
+      "prompt_sha": "c968e7f5c154",
+      "ref": null,
+      "usage": {
+        "prompt": 2887,
+        "thoughts": 1686,
+        "image_out": 1680,
+        "audio_out": 0,
+        "text_out": 0
+      },
+      "cost_usd": 0.06738,
+      "generated_at": "2026-12-14T18:16:33",
+      "file": "doc/portal-banner-candidates/rightwrite-desktop-20261214-181615-1.png",
+      "original_size": "4096x1024"
+    },
+    {
+      "app": "rightwrite",
+      "kind": "desktop",
+      "model": "gemini-nano-banana-3",
+      "aspect": "4:1",
+      "size": "2K",
+      "prompt_sha": "c968e7f5c154",
+      "ref": null,
+      "usage": {
+        "prompt": 2887,
+        "thoughts": 3308,
+        "image_out": 1680,
+        "audio_out": 0,
+        "text_out": 0
+      },
+      "cost_usd": 0.07954,
+      "generated_at": "2026-12-14T18:16:57",
+      "file": "doc/portal-banner-candidates/rightwrite-desktop-20261214-181615-2.png",
+      "original_size": "4096x1024"
+    },
+    {
+      "app": "yzqj",
+      "kind": "desktop",
+      "model": "gemini-nano-banana-3",
+      "aspect": "4:1",
+      "size": "2K",
+      "prompt_sha": "193c9b4d4db2",
+      "ref": null,
+      "usage": {
+        "prompt": 2927,
+        "thoughts": 3027,
+        "image_out": 1680,
+        "audio_out": 0,
+        "text_out": 0
+      },
+      "cost_usd": 0.07749,
+      "generated_at": "2026-12-14T18:17:25",
+      "file": "doc/portal-banner-candidates/yzqj-desktop-20261214-181658-1.png",
+      "original_size": "4096x1024"
+    },
+    {
+      "app": "yzqj",
+      "kind": "desktop",
+      "model": "gemini-nano-banana-3",
+      "aspect": "4:1",
+      "size": "2K",
+      "prompt_sha": "193c9b4d4db2",
+      "ref": null,
+      "usage": {
+        "prompt": 2927,
+        "thoughts": 3697,
+        "image_out": 1680,
+        "audio_out": 0,
+        "text_out": 0
+      },
+      "cost_usd": 0.08252,
+      "generated_at": "2026-12-14T18:17:59",
+      "file": "doc/portal-banner-candidates/yzqj-desktop-20261214-181658-2.png",
+      "original_size": "4096x1024"
+    },
+    {
+      "app": "cysd",
+      "kind": "mobile",
+      "model": "gemini-nano-banana-3",
+      "aspect": "5:4",
+      "size": "1K",
+      "prompt_sha": "b55a2c5561e4",
+      "ref": "doc/portal-banner-candidates/cysd-desktop-20261214-181501-1.png",
+      "usage": {
+        "prompt": 1543,
+        "thoughts": 2307,
+        "image_out": 1120,
+        "audio_out": 0,
+        "text_out": 0
+      },
+      "cost_usd": 0.05322,
+      "generated_at": "2026-12-14T22:08:13",
+      "file": "doc/portal-banner-candidates/cysd-mobile-20261214-220749-1.png",
+      "original_size": "1120x895"
+    },
+    {
+      "app": "cysd",
+      "kind": "mobile",
+      "model": "gemini-nano-banana-3",
+      "aspect": "5:4",
+      "size": "1K",
+      "prompt_sha": "b55a2c5561e4",
+      "ref": "doc/portal-banner-candidates/cysd-desktop-20261214-181501-1.png",
+      "usage": {
+        "prompt": 1543,
+        "thoughts": 660,
+        "image_out": 1120,
+        "audio_out": 0,
+        "text_out": 0
+      },
+      "cost_usd": 0.04086,
+      "generated_at": "2026-12-14T22:08:49",
+      "file": "doc/portal-banner-candidates/cysd-mobile-20261214-220749-2.png",
+      "original_size": "1120x895"
+    },
+    {
+      "app": "rightwrite",
+      "kind": "mobile",
+      "model": "gemini-nano-banana-3",
+      "aspect": "5:4",
+      "size": "1K",
+      "prompt_sha": "77a7fa669201",
+      "ref": "doc/portal-banner-candidates/rightwrite-desktop-20261214-181615-2-fixed.png",
+      "usage": {
+        "prompt": 1440,
+        "thoughts": 568,
+        "image_out": 1120,
+        "audio_out": 0,
+        "text_out": 0
+      },
+      "cost_usd": 0.04002,
+      "generated_at": "2026-12-14T22:09:09",
+      "file": "doc/portal-banner-candidates/rightwrite-mobile-20261214-220849-1.png",
+      "original_size": "1120x895"
+    },
+    {
+      "app": "rightwrite",
+      "kind": "mobile",
+      "model": "gemini-nano-banana-3",
+      "aspect": "5:4",
+      "size": "1K",
+      "prompt_sha": "77a7fa669201",
+      "ref": "doc/portal-banner-candidates/rightwrite-desktop-20261214-181615-2-fixed.png",
+      "usage": {
+        "prompt": 1440,
+        "thoughts": 2014,
+        "image_out": 1120,
+        "audio_out": 0,
+        "text_out": 0
+      },
+      "cost_usd": 0.05087,
+      "generated_at": "2026-12-14T22:09:30",
+      "file": "doc/portal-banner-candidates/rightwrite-mobile-20261214-220849-2.png",
+      "original_size": "1120x895"
+    },
+    {
+      "app": "yzqj",
+      "kind": "mobile",
+      "model": "gemini-nano-banana-3",
+      "aspect": "5:4",
+      "size": "1K",
+      "prompt_sha": "b9fdd83f359b",
+      "ref": "doc/portal-banner-candidates/yzqj-desktop-20261214-181658-2-fixed.png",
+      "usage": {
+        "prompt": 1451,
+        "thoughts": 620,
+        "image_out": 1120,
+        "audio_out": 0,
+        "text_out": 0
+      },
+      "cost_usd": 0.04043,
+      "generated_at": "2026-12-14T22:09:50",
+      "file": "doc/portal-banner-candidates/yzqj-mobile-20261214-220931-1.png",
+      "original_size": "1120x895"
+    },
+    {
+      "app": "yzqj",
+      "kind": "mobile",
+      "model": "gemini-nano-banana-3",
+      "aspect": "5:4",
+      "size": "1K",
+      "prompt_sha": "b9fdd83f359b",
+      "ref": "doc/portal-banner-candidates/yzqj-desktop-20261214-181658-2-fixed.png",
+      "usage": {
+        "prompt": 1451,
+        "thoughts": 1492,
+        "image_out": 1120,
+        "audio_out": 0,
+        "text_out": 0
+      },
+      "cost_usd": 0.04697,
+      "generated_at": "2026-12-14T22:10:13",
+      "file": "doc/portal-banner-candidates/yzqj-mobile-20261214-220931-2.png",
+      "original_size": "1120x895"
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 
 國小國語學習工具集。同一個前後端裡有這些入口：
 
-- `/` **國語學習樂園** — 首頁（portal）為每個工具顯示一張插畫橫幅，整張橫幅就是進入該工具的連結；手機版（寬度 ≤640px）改用只裁出人物的 5:4 插圖，文字排在插圖下方。成語數獨的橫幅圖還沒產生，產生前首頁沒有它的入口，要在網址列直接輸入 `/cysd` 開啟
+- `/` **國語學習樂園** — 首頁（portal）為每個工具顯示一張插畫橫幅，整張橫幅就是進入該工具的連結；手機版（寬度 ≤640px）改用只畫人物和場景的 5:4 插圖，文字排在插圖下方
 - `/rightwrite` **改錯字神器** — 單人改錯字練習（康軒版 114 學年度第 2 學期等）
 - `/yzqj`、`/g/{code}` **一字千金** — 多人即時成語改錯競賽（QR Code 加入、九宮格手寫、筆跡實況轉播、排名）。細節見 `README-yzqj.md`
 - `/cysd` **成語數獨** — 單人填字遊戲。每一關通常有 3 個成語像填字遊戲一樣交叉排列；自動分組時，剩下的成語可能被加進某一關，讓這一關變成 4 個成語。其中一個是主角成語（這一關的主題，盤面上不預先顯示它的任何一個字；人工挑選的關卡是清單第一個，自動分組的關卡是常見程度最高、有典故的那一個），其他是交叉成語。成語數獨把關卡分成四區：一二年級、三四年級、五六年級，以及「全區」（收錄教育部《成語典》所有四字主條成語，只排除被標為仇恨、情色、詆毀的成語，大人也能玩）。三個國小年段的前 12 關是人工挑選的，其餘關卡由 `scripts/build_cysd.py` 自動分組產生；每個沒被排除的成語都會放進它那一區的關卡。學生填對一個成語，畫面就顯示它的答案卡：白話解釋、例句、朗讀、教育部《成語典》原文；國小三個年段的成語另外有情境圖，只出現在全區的成語沒有。成語數獨的前端不呼叫後端 API：關卡資料是 `frontend/public/cysd/` 裡的靜態檔，由瀏覽器直接下載；學生的進度存在瀏覽器的 localStorage。選題摘要見 `docs/cysd-idioms.md`，每個成語的明細見 `docs/cysd-idioms.csv`
@@ -38,8 +38,9 @@ gcloud storage rsync gs://rightwrite-data-teamfollowme/cysd/media frontend/publi
 # Calligraphy font subset (re-run after rebuilding backend/idiom_bank.json)
 pip install fonttools brotli && python scripts/build_calligraphy_font.py
 
-# Portal banners (re-run after replacing doc/Adventure Learning Banners_ Find and Write.png)
-python scripts/build_portal_banners.py   # → frontend/src/portal/banners/*.webp
+# Portal banners (Gemini art: preview without --yes; see Portal banners under Key Patterns)
+python scripts/gen_portal_banner.py --app cysd --kind desktop --yes   # 2 candidates → doc/portal-banner-candidates/
+python scripts/build_portal_banners.py   # doc/portal-banner-<app>[-mobile].png → frontend/src/portal/banners/*.webp
 
 # Vocab scraper
 cd scripts && python scrape_vocab.py   # Playwright-based, scrapes edu.tw textword API
@@ -132,7 +133,7 @@ frontend/public/cysd/media/  ──gcloud storage rsync──▶  gs://rightwrit
 
 **Calligraphy font**: subsets of AR PL UKai TW containing only idiom characters, split in two: `ARPLUKaiTW-yzqj.woff2` (common-level idioms + UI text, ~1.1MB, preloaded only on 一字千金 pages) and `ARPLUKaiTW-yzqj-ext.woff2` (the rest, ~420KB). The generated `frontend/src/yzqj/calligraphy-font.css` declares both with `unicode-range`, so the browser fetches the ext file only when such a character appears. Don't use this font family outside 一字千金 (the portal would download 1MB+ for decoration). Regenerate with `scripts/build_calligraphy_font.py` whenever `backend/idiom_bank.json` changes.
 
-**Portal banners**: the `/` portal shows one illustrated banner per app (改錯字神器, 一字千金, and 成語數獨 once its art exists); each whole banner is one link. Desktop (≥641px) shows a 3.64:1 illustration with title, description, tags and the 進入 button painted in, and the HTML text is screen-reader-only. Phones (≤640px) get a `<picture>` source with a 5:4 crop of just the character, and the same text laid out in HTML below it (readable at 360px). `scripts/build_portal_banners.py` splits `doc/Adventure Learning Banners_ Find and Write.png` (and `doc/portal-banner-cysd.png` if present) into `<name>-1672.webp`, `-836.webp` and `-mobile.webp` (crop boxes in `MOBILE_CROP`). `Portal.tsx` shows a banner only when all three files exist, so the 成語數獨 entry stays hidden until its art is generated with `scripts/gen_portal_banner.py` (Gemini; previews prompt and cost unless `--yes`). The painted text must match `APPS` in `Portal.tsx` and `TEXTS` in `gen_portal_banner.py`.
+**Portal banners**: the `/` portal shows one illustrated banner per app (改錯字神器, 一字千金, 成語數獨); each whole banner is one link. Desktop (≥641px) shows a 4:1 illustration with title, description, tags and the 進入 button painted in, and the HTML text is screen-reader-only. Phones (≤640px) get a `<picture>` source with a separate 5:4 illustration of just the characters and scene, and the same text laid out in HTML below it (readable at 360px). The art is drawn by `scripts/gen_portal_banner.py` (Gemini; previews prompt and cost unless `--yes`; candidates go to `doc/portal-banner-candidates/`, whose PNGs are gitignored). The chosen pictures are `doc/portal-banner-<app>.png` (desktop) and `doc/portal-banner-<app>-mobile.png`; two desktop picks had stray marks fixed by `doc/portal-banner-candidates/retouch-20261214.py`. `scripts/build_portal_banners.py` turns them into `<app>-1672.webp`, `-836.webp` and `-mobile.webp` (it can still split Matt's old two-banner `doc/Adventure Learning Banners_ Find and Write.png` when an app has no new art). `Portal.tsx` shows a banner only when all three files exist. The painted text must match `APPS` in `Portal.tsx` and `APPS[app]["texts"]` in `gen_portal_banner.py`; Gemini often miswrites characters, so have someone who has not seen the answer transcribe the picture before accepting it.
 
 **Environment variables**:
 - `GOOGLE_APPLICATION_CREDENTIALS` — path to GCP service account JSON (for Vision API)

@@ -1,15 +1,17 @@
 """把首頁入口橫幅的原圖做成 Portal 用的 WebP（改錯字神器、一字千金、成語數獨）。
 
 每張橫幅輸出三個檔到 frontend/src/portal/banners/：
-- <名稱>-1672.webp、<名稱>-836.webp：桌機版，1672×459（約 3.64:1），標題、說明、標籤、「進入」都畫在圖裡。
+- <名稱>-1672.webp、<名稱>-836.webp：桌機版，1672×418（4:1），標題、說明、標籤、「進入」都畫在圖裡。
 - <名稱>-mobile.webp：手機版插圖（640px 以下），5:4，只裁出人物那一塊、不含圖裡的標題和說明；
   標題、說明、標籤和「進入」按鈕改由 Portal 用 HTML 排在圖下方，手機上字夠大，螢幕閱讀器也讀得到。
 
-原圖：
-- doc/Adventure Learning Banners_ Find and Write.png：Matt 提供的上下兩張橫幅（中間夾一條白色分隔帶），
-  自動找出分隔帶，上半是改錯字神器、下半是一字千金。
-- doc/portal-banner-cysd.png：成語數獨，由 scripts/gen_portal_banner.py 用 Gemini 產生（4:1），
-  這裡從中間裁成和另外兩張一樣的比例。這個檔還沒有時跳過，Portal 也就不顯示成語數獨的入口。
+原圖（每個工具各自找，找到哪一種用哪一種）：
+- doc/portal-banner-<名稱>.png 與 doc/portal-banner-<名稱>-mobile.png：scripts/gen_portal_banner.py 用 Gemini
+  畫的新版，桌機 4:1（不用裁）、手機 5:4。有新的桌機圖就一定要有手機圖。
+- 改錯字神器、一字千金沒有新版時，用 doc/Adventure Learning Banners_ Find and Write.png：Matt 提供的
+  舊版上下兩張橫幅（約 3.64:1，中間夾一條白色分隔帶），自動找出分隔帶切開，上下各裁掉一點變成 4:1，
+  手機版照 MOBILE_CROP 從桌機圖裁。
+- 成語數獨沒有新版就跳過，Portal 也就不顯示成語數獨的入口。
 
 換了原圖，或調整下面的手機版裁切範圍後，重跑一次：
 
@@ -22,9 +24,9 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "doc" / "Adventure Learning Banners_ Find and Write.png"
-CYSD_SOURCE = ROOT / "doc" / "portal-banner-cysd.png"
+APP_NAMES = ("rightwrite", "yzqj", "cysd")
 OUT_DIR = ROOT / "frontend" / "src" / "portal" / "banners"
-DESKTOP_SIZE = (1672, 459)        # 原圖兩張橫幅裁成一樣高後的大小；成語數獨也裁成這個比例
+DESKTOP_SIZE = (1672, 418)        # 4:1，和 gen_portal_banner.py 畫的桌機版同比例；Portal.tsx 的 <img width height> 也是這個大小
 DESKTOP_WIDTHS = (1672, 836)
 MOBILE_RATIO = 5 / 4              # Portal 的 <source width height> 和 CSS aspect-ratio 也是 5:4
 MOBILE_MAX_WIDTH = 960
@@ -35,11 +37,10 @@ QUALITY = 82
 # 改錯字神器（原圖 1672×459）：x 588～1136、y 0～438。左邊 585 以前是「手寫辨識」標籤，
 #   右邊 1138 起是「找出錯字」木牌的「找」字和黑色「朵」字卡，卷軸上圈起來的「朵」到 1135 為止。
 # 一字千金（原圖 1672×466）：x 568～1151、整個高度。左邊 558 以前是「成語」標籤，右邊 1168 起是「成語挑戰」木牌。
-# 成語數獨：gen_portal_banner.py 的提示詞要求人物和盤面落在寬度 34%～66%；產生後看圖確認，必要時修改。
+# 只用在舊版原圖；新版的手機圖另外畫，不從桌機圖裁。
 MOBILE_CROP = {
     "rightwrite": (862 / 1672, 0.0, 438 / 459),
     "yzqj": (859.5 / 1672, 0.0, 1.0),
-    "cysd": (0.5, 0.0, 1.0),
 }
 
 
@@ -96,22 +97,38 @@ def save(im: Image.Image, name: str) -> None:
     print(f"{path.relative_to(ROOT)}  {im.size[0]}x{im.size[1]}  {path.stat().st_size // 1024} KB")
 
 
-def main() -> None:
-    arts = split_original()
-    if CYSD_SOURCE.exists():
-        arts["cysd"] = Image.open(CYSD_SOURCE).convert("RGB")
-    else:
-        print(f"沒有 {CYSD_SOURCE.relative_to(ROOT)}，略過成語數獨（先執行 scripts/gen_portal_banner.py）")
+def sources() -> dict[str, tuple[Image.Image, Image.Image]]:
+    """每個工具的（桌機原圖, 手機插圖）。新版優先，改錯字神器、一字千金沒有新版時用舊版原圖。"""
+    old = None
+    out = {}
+    for name in APP_NAMES:
+        desktop_path = ROOT / "doc" / f"portal-banner-{name}.png"
+        mobile_path = ROOT / "doc" / f"portal-banner-{name}-mobile.png"
+        if desktop_path.exists():
+            if not mobile_path.exists():
+                raise SystemExit(f"有 {desktop_path.relative_to(ROOT)}，卻沒有手機版 {mobile_path.relative_to(ROOT)}")
+            mobile = fit_ratio(Image.open(mobile_path).convert("RGB"), MOBILE_RATIO)
+            if mobile.width > MOBILE_MAX_WIDTH:
+                mobile = mobile.resize((MOBILE_MAX_WIDTH, round(MOBILE_MAX_WIDTH / MOBILE_RATIO)), Image.LANCZOS)
+            out[name] = (Image.open(desktop_path).convert("RGB"), mobile)
+        elif name in MOBILE_CROP:
+            old = old or split_original()
+            out[name] = (old[name], mobile_crop(old[name], name))
+        else:
+            print(f"沒有 {desktop_path.relative_to(ROOT)}，略過 {name}（先執行 scripts/gen_portal_banner.py）")
+    return out
 
+
+def main() -> None:
     ratio = DESKTOP_SIZE[0] / DESKTOP_SIZE[1]
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    for name, art in arts.items():
-        # 三張裁成一樣的比例，首頁上下排列時一樣高；較高的那張上下平均裁掉
+    for name, (art, mobile) in sources().items():
+        # 三張裁成一樣的比例，首頁上下排列時一樣高；較寬的從中間左右裁、較高的上下平均裁
         desktop = fit_ratio(art, ratio)
         for width in DESKTOP_WIDTHS:
             size = (width, round(width / ratio))
             save(desktop if desktop.size == size else desktop.resize(size, Image.LANCZOS), f"{name}-{width}")
-        save(mobile_crop(art, name), f"{name}-mobile")
+        save(mobile, f"{name}-mobile")
 
 
 if __name__ == "__main__":
