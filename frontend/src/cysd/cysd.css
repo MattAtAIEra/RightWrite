@@ -530,7 +530,7 @@ body[data-app="cysd"] #root {
 
 /* ---- 盤面：稀疏的格子，用 CSS grid 依 row、col 擺放。寬度同時受可用寬度、可用高度、每格最大寬度（--max-cell）限制 */
 .cz-board {
-  /* --cols、--rows 由 Game.tsx 設在外層的 .cz-board-wrap */
+  /* --cols、--rows 由 Game.tsx 設在外層的 .cz-play */
   --gap: 5px;
   --max-cell: 5.6rem;
   display: grid;
@@ -1553,6 +1553,46 @@ body[data-app="cysd"] #root {
   }
   .cz-tile.with-zy {
     font-size: 1.95rem;
+  }
+}
+
+/* ---- 橫向、不高的螢幕（筆電、Chromebook、橫拿的平板）遇到直長的盤面：
+   盤面放中間、用滿整個高度，印章娃娃移到左邊，字盤和工具移到右邊，格子才不會擠成 40 幾 px。
+   --cols、--rows 由 Game.tsx 設在 .cz-play；6.5rem 是頂端列加上下留白 */
+@media (min-width: 900px) and (max-height: 860px) and (orientation: landscape) {
+  .cz-play.tall {
+    /* 盤面寬度：受高度、每格最大 7rem 限制，也要讓左右兩欄各留約 15rem 給對話框和字盤 */
+    --board-w: min(calc((100dvh - 6.5rem) * var(--cols) / var(--rows)), calc(var(--cols) * 7rem), calc(100vw - 38rem));
+    max-width: 80rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--board-w) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto auto minmax(0, 1fr);
+    grid-template-areas:
+      ". board ."
+      "guide board tray"
+      "guide board tools"
+      ". board .";
+    gap: 16px 28px;
+    align-items: center;
+  }
+  .cz-play.tall .cz-board-wrap {
+    grid-area: board;
+    align-self: stretch;
+    min-height: 0;
+  }
+  .cz-play.tall .cz-guide {
+    grid-area: guide;
+    justify-self: end;
+    max-width: 22rem;
+  }
+  .cz-play.tall .cz-tray {
+    grid-area: tray;
+    justify-content: flex-start;
+    max-width: 22rem;
+  }
+  .cz-play.tall .cz-tools {
+    grid-area: tools;
+    max-width: 20rem;
   }
 }
 

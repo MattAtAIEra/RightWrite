@@ -66,7 +66,9 @@ export default function LevelMap({ band, saved, pageSize, chapter, levels, curre
       ? `先過第 ${next + 1} 關，第 ${locked + 1} 關才會打開喔！`
       : next >= band.levels
         ? `${band.name}全部過關了！點任何一關都可以再玩。`
-        : `已經過了 ${done} 關。點硃砂色的第 ${next + 1} 關，繼續往前走！`;
+        : next < first || next >= first + count
+          ? `已經過了 ${done} 關。下一關是第 ${next + 1} 關，在第 ${Math.floor(next / pageSize) + 1} 章。`
+          : `已經過了 ${done} 關。點硃砂色的第 ${next + 1} 關，繼續往前走！`;
 
   return (
     <div className="cz-screen cz-map">

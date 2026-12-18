@@ -22,10 +22,12 @@ import type { BandId, BandMeta, BandsIndex, Level, LevelPage } from "./types";
 
 type Route = { screen: "home" } | { screen: "map"; band: BandId } | { screen: "play"; band: BandId; level: number };
 
+const BANDS: readonly BandId[] = ["low", "mid", "high", "all"];
+
 function parseRoute(search: string): Route {
   const q = new URLSearchParams(search);
-  const band = q.get("band") as BandId | null;
-  if (!band) return { screen: "home" };
+  const band = BANDS.find((b) => b === q.get("band"));
+  if (!band) return { screen: "home" }; // 沒有或不認得的 band：回到選年級，不把它寫進進度
   const n = Number(q.get("level"));
   if (q.has("level") && Number.isInteger(n) && n >= 1) return { screen: "play", band, level: n - 1 };
   return { screen: "map", band };

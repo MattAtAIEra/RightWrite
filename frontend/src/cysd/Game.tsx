@@ -301,8 +301,11 @@ export default function Game(props: Props) {
   return (
     <div className="cz-screen cz-game">
       {topbar}
-      <main className="cz-play">
-        <div className="cz-board-wrap" style={{ ["--cols" as string]: level.cols, ["--rows" as string]: level.rows }}>
+      <main
+        className={`cz-play${level.rows >= 5 && level.rows >= level.cols ? " tall" : ""}`}
+        style={{ ["--cols" as string]: level.cols, ["--rows" as string]: level.rows }}
+      >
+        <div className="cz-board-wrap">
           <div
             className={`cz-board${s.solved ? " is-solved" : ""}${zhuyin ? " with-zy" : ""}`}
             role="grid"
