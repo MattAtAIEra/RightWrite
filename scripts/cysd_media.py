@@ -1,8 +1,8 @@
 """成語數獨的素材產生程式：用 Gemini 產生情境圖與朗讀音檔。會花錢，每次執行前先印出要做幾個、預估多少錢。
 
 先執行 `python scripts/build_cysd.py` 產生關卡資料，這支程式讀 frontend/public/cysd/ 的分頁檔決定要做哪些成語：
-- 情境圖：國小三個年段（一二、三四、五六年級）排進關卡的成語，每個一張。全區只出現在全區的成語先不畫。
-- 朗讀：全區每個成語一段，內容是 build_cysd.py 組好的朗讀稿（成語 → 白話解釋 → 故事 → 例句）。
+- 情境圖：每個排進關卡的成語一張，內容是 cysd_texts.json 的畫面描述（scene）。
+- 朗讀：每個排進關卡的成語一段，內容是 build_cysd.py 組好的朗讀稿（成語 → 白話解釋 → 故事 → 例句）。
 
 已經有、而且內容沒變的素材不會重做（比對 scripts/cysd_media.json 裡的內容 hash；模型、聲音、畫風、文字任何一項改了都算變）。
 每次呼叫都把 Gemini 回傳的 usageMetadata 記進 manifest，`estimate` 依實測的平均用量估算剩下的費用。
@@ -81,22 +81,19 @@ def api_key() -> tuple[str, str]:
 
 # ---------------------------------------------------------------- 要做哪些成語
 
-def load_words() -> tuple[dict, set[str]]:
-    """回傳 {編號: 成語資料}，以及要畫情境圖的編號（國小三個年段排進關卡的成語）。"""
+def load_words() -> dict:
+    """回傳 {編號: 成語資料}，包含四個區排進關卡的每一個成語。"""
     texts = cfg.merged_texts(cfg.load_json(cfg.SELECTION, {}))
     words: dict = {}
-    kid: set[str] = set()
     for page in sorted(cfg.PUBLIC_DIR.glob("*-*.json")):
         data = json.loads(page.read_text(encoding="utf-8"))
         for level in data["levels"]:
             for w in level["words"]:
                 words.setdefault(w["id"], {"id": w["id"], "idiom": w["idiom"], "narration": w["narration"],
                                            "scene": texts.get(w["idiom"], {}).get("scene", "")})
-                if data["band"] != cfg.ALL_BAND:
-                    kid.add(w["id"])
     if not words:
         sys.exit("[錯誤] 找不到關卡資料，先執行 python scripts/build_cysd.py")
-    return words, kid
+    return words
 
 
 def load_manifest() -> dict:
@@ -109,7 +106,7 @@ def save_manifest(manifest: dict) -> None:
     cfg.MEDIA_MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def todo(words: dict, kid: set[str], manifest: dict, kind: str,
+def todo(words: dict, manifest: dict, kind: str,
          redo: frozenset[str] = frozenset()) -> tuple[list[dict], list[str]]:
     """還沒有、或內容改過的素材；第二個回傳值是缺文字（沒有朗讀稿或畫面描述）而不能做的成語。
     redo 裡的編號就算已經是最新的也重做（審圖後要重畫的）。"""
@@ -117,8 +114,6 @@ def todo(words: dict, kid: set[str], manifest: dict, kind: str,
     for wid, w in words.items():
         entry = manifest["items"].get(wid, {}).get(kind, {})
         if kind == "image":
-            if wid not in kid:
-                continue
             if not w["scene"]:
                 blocked.append(w["idiom"])
                 continue
@@ -326,9 +321,9 @@ def make_audio(job: dict, key: str) -> dict:
 # ---------------------------------------------------------------- 指令
 
 def run(kind: str, args) -> None:
-    words, kid = load_words()
+    words = load_words()
     manifest = load_manifest()
-    jobs, blocked = todo(words, kid, manifest, kind, redo_ids(args))
+    jobs, blocked = todo(words, manifest, kind, redo_ids(args))
     if args.ids:
         wanted = set(args.ids.split(","))
         jobs = [j for j in jobs if j["id"] in wanted]
@@ -440,9 +435,9 @@ def redo_ids(args) -> frozenset[str]:
 
 
 def run_batch_create(args) -> None:
-    words, kid = load_words()
+    words = load_words()
     manifest = load_manifest()
-    jobs, blocked = todo(words, kid, manifest, "image", redo_ids(args))
+    jobs, blocked = todo(words, manifest, "image", redo_ids(args))
     pending = cfg.load_json(BATCH_STATE, {"batches": []})
     waiting = {i for b in pending["batches"] if b.get("status") not in ("fetched", "failed") for i in b["ids"]}
     jobs = [j for j in jobs if j["id"] not in waiting]  # 已經在別的 batch 裡等結果的不重送
@@ -454,6 +449,8 @@ def run_batch_create(args) -> None:
     print(f"情境圖（Batch）：要產生 {estimate(jobs, 'image', manifest, batch=True)}")
     if waiting:
         print(f"  另有 {len(waiting)} 張已經在送出的 batch 裡等結果（scripts/cysd_batches.json）")
+    if blocked:
+        print(f"  另有 {len(blocked)} 個成語還沒有畫面描述，先跳過（例如：{'、'.join(blocked[:8])}）")
     if not jobs or not args.yes:
         if jobs:
             print("  沒有加 --yes，不呼叫 API。")
@@ -482,7 +479,7 @@ def run_batch_fetch(args) -> None:
         print("沒有等待中的 batch。")
         return
     key, _ = api_key()
-    words, _ = load_words()
+    words = load_words()
     manifest = load_manifest()
     for b in open_batches:
         job = http_json("GET", f"{API_ROOT}/{b['name']}", key)
@@ -638,10 +635,10 @@ def main() -> None:
         key, source = api_key()
         print(f"金鑰來源：{source}，末四碼 …{key[-4:]}")
     elif args.command == "estimate":
-        words, kid = load_words()
+        words = load_words()
         manifest = load_manifest()
         for kind, label in (("image", "情境圖"), ("audio", "朗讀")):
-            jobs, blocked = todo(words, kid, manifest, kind)
+            jobs, blocked = todo(words, manifest, kind)
             print(f"{label}：{estimate(jobs, kind, manifest)}" + (f"；另有 {len(blocked)} 個還沒有文字" if blocked else ""))
     elif args.command == "voices":
         run_voices(args)

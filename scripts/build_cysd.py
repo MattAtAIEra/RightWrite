@@ -58,7 +58,7 @@ PREFERRED_SIDE = 6  # 自動分組先找 6×6 以內的排法（手機寬 360px 
 PAGE_SIZE = 24      # 關卡列一頁 24 關（桌機 12 欄 × 2 列），每頁一個 JSON 檔，切換頁面時才下載
 MIN_FAMILIAR = 2       # 國小年段只收「偶爾看到」以上的成語；少見的只放全區
 LOW_MAX_AGE = 3        # 一二年級：看得懂的年級 ≤ 3，字都在二年級以前教過（注音開著，三年級懂的成語也讀得來）
-HIGH_MIN_FAMILIAR = 3  # 五六年級只收很常見的成語，國小三個年段合計約 880 個（情境圖的數量）
+HIGH_MIN_FAMILIAR = 3  # 五六年級只收很常見的成語，國小三個年段合計約 880 個
 
 # 生字表從一上第 1 課開始，但一上前十週教注音，一～十、犬這些字沒有列在生字表裡（memory：生字表有缺口）
 FIRST_GRADE_EXTRA = "一二三四五六七八九十犬"
@@ -753,8 +753,7 @@ def write_review(review: dict, data: dict) -> None:
          f"- 遊戲裡所有排進關卡的成語（國小年段加全區，同一個成語只算一次）共 {len(all_ids)} 個：全區 {len(in_all)} 個，"
          f"再加上只排進國小年段的 {len(kid_only)} 個（{'、'.join(kid_only)}）。")
         + f"白話解釋還沒寫的有 {len(drafts)} 個。",
-        f"- 情境圖：國小年段每個成語一張，共 {len(kid_ids)} 張，目前有 {len(has_image & kid_ids)} 張，還要產生 "
-        f"{len(kid_ids - has_image)} 張。只出現在全區、沒有放進國小年段的成語，先不畫情境圖。",
+        f"- 情境圖：遊戲裡每個成語一張，共 {len(all_ids)} 張，目前有 {len(has_image)} 張，還要產生 {len(all_ids - has_image)} 張。",
         f"- 朗讀：遊戲裡每個成語一段，共 {len(all_ids)} 段，目前有 {len(has_audio)} 段，還要產生 {len(all_ids - has_audio)} 段。",
         "",
         "## 關卡怎麼排",

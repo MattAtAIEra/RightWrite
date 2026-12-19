@@ -1128,10 +1128,36 @@ Full-frontend visual redesign. No backend, API, storage, or logic changes. Class
 
 ---
 
+## Phase 28：全區 752 個成語補上情境圖，部署到正式站
+
+**日期**：2026-12-19～20
+**觸發**：Matt 看過 Phase 27 的新介面後，同意部署，並要求開始用 Batch API 產生全區成語的情境圖。在這之前，只有國小三個年段的 881 個成語有情境圖，只出現在全區的 752 個成語沒有
+
+### 完成項目
+
+1. **部署**：本機累積的 26 個 commit（Phase 22～27）push 到 `main`，Cloud Build 自動部署成 Cloud Run 的 `rightwrite-00075-wjj` 版本。部署後在正式站確認：
+   - `/cysd/media/39.webp` 的 content-type 是 `image/webp`，檔案內容和本機相同；`/cysd/media/39.mp3` 帶 `Range` 標頭時回 206
+   - 用瀏覽器從選年級玩到下一關，沒有 JavaScript 錯誤
+   - path traversal 漏洞（Phase 25 找到，修正是 commit `1e55fb3`）已經修好。部署前先在正式站的舊版試過：開 `/..%2Fmain.py` 會拿到後端程式碼，開 `/..%2f..%2fetc%2fpasswd` 會拿到系統檔，所以這個漏洞在正式站確實可以利用。部署後，同樣的網址只回首頁的 HTML
+2. **每個成語都產生情境圖**：`cysd_media.py` 原本只畫國小年段的成語，改成每個排進關卡的成語都畫；`build_cysd.py` 產生的選題摘要（`docs/cysd-idioms.md`）也一起修改：「情境圖」那一項原本只計算國小年段的成語，並註明只出現在全區的成語先不畫，現在計算遊戲裡全部 1,633 個成語
+3. **畫面描述**：752 個成語原本沒有畫面描述（`scripts/cysd_texts.json` 的 `scene` 欄），由 6 個 subagent 各寫約 126 個。寫作說明整理自前一批 881 張圖的經驗：只畫一個瞬間、主要人物不超過 3 個、避開會出現文字的物品、描述裡不要求畫出精確的數量、用肯定句描述看得到的東西。另外規定不畫血、屍體、處刑，也不取笑身材、長相、性別或身心障礙
+4. **產生圖片**：先試畫 30 張最容易畫錯或內容敏感的成語，確認品質之後才送其餘 722 張，全部用 Batch API，752 張都成功產出圖片（內容合不合格，見第 5 項的審圖結果）
+5. **審圖與重畫**：6 個 subagent 用接近原尺寸的圖逐張對照描述，752 張裡有 79 張不合格。最常見的問題是圖裡冒出假字或商標（例如零食袋、招牌、書架），其次是意思畫反或關鍵元素沒畫出來（例如「殃及池魚」的人在往池塘倒水），也有三隻手的人。主 session（Claude）另外挑出 10 張，共重畫 89 張（先換掉描述裡會出現文字的物品，或改變構圖）。重畫後由主 session 逐張看過，又有 5 張換構圖再畫一次，其中「白雲蒼狗」一直畫成真的狗飛在天上，第四次改畫老爺爺拿著舊照片看新的街景才合格
+   - 改變構圖比修改字句有效，和 Phase 25 的經驗相同。「倒屣相迎」要畫出鞋子穿反、「方枘圓鑿」要畫出方木塞不進圓洞，這兩張都是改構圖並搭配 `--thinking high` 才畫對
+6. **費用**：照官方價格估算約 US$16.26，包含所有重畫（實際扣款以帳單為準）。每批的張數和費用記在 `scripts/cysd_batches.json`
+
+### 對其他模組的影響
+
+- 只出現在全區的 752 個成語，答案卡原本只有文字和朗讀，現在也有情境圖。`RevealCard.tsx` 不用改：關卡資料有圖片網址就顯示
+- bucket 的素材從約 230MB 增加到約 330MB，仍然不進 git 和 Docker image
+- 本機用 Node 26 跑前端全部測試時，有 22 個測試因為 `localStorage` 是 undefined 而失敗：Node 26 內建的 localStorage 蓋掉了測試環境（jsdom）提供的版本。執行 `NODE_OPTIONS=--no-experimental-webstorage npx vitest run`，101 個測試全部通過。Docker 用 Node 20 build，不受影響
+
+---
+
 ## TODO
 
 - [ ] Phase 25 follow-up — `cysd_media.py check` 無法判斷下面 6 段朗讀的聲調對不對，請 Matt 親自聽，確認念的和《成語典》的注音一致：枕戈待旦、揠苗助長、聽天由命、虛與委蛇、摩頂放踵、簞食瓢飲（檔名見 `docs/cysd-reading-check.json`）。念錯的，在 `cysd_selection.json` 的 `tts_spelling` 換一種只送給 TTS 的寫法，再重新產生朗讀
-- [ ] Phase 25 follow-up — 部署後在正式站確認：`/..%2Fmain.py` 回首頁的 HTML；`/cysd/media/39.mp3` 帶 `Range` 回 206；`/cysd/media/39.webp` 的 content-type 是 `image/webp`
+- [x] Phase 25 follow-up — （Phase 28 確認完成）部署後在正式站確認：`/..%2Fmain.py` 回首頁的 HTML；`/cysd/media/39.mp3` 帶 `Range` 回 206；`/cysd/media/39.webp` 的 content-type 是 `image/webp`
 - [ ] Phase 25 follow-up — 用 Cloud Run 請求紀錄查有沒有人用過含 `%2F`、`..` 的網址，再決定要不要換新的 `GEMINI_API_KEY`、`ADMIN_PASSWORD`、`ADMIN_SESSION_SECRET`（deployer 帳號沒有讀 log 的權限，要用 owner）
 
 
