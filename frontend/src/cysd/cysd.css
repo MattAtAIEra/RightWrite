@@ -1032,7 +1032,7 @@ body[data-app="cysd"] #root {
   min-height: 0;
   width: 100%;
   overflow-y: auto;
-  padding: 18px 16px max(28px, env(safe-area-inset-bottom));
+  padding: 18px 16px 28px;
 }
 .cz-result > * {
   max-width: 40rem;
@@ -1076,12 +1076,19 @@ body[data-app="cysd"] #root {
   font: 500 0.9rem var(--font-display);
   color: var(--ink-soft);
 }
+/* 固定在畫面最下方：.cz-game 剛好一個螢幕高，只有上面的 .cz-result 會捲動 */
 .cz-result-actions {
+  flex: none;
   display: flex;
-  flex-wrap: wrap;
   justify-content: center;
   gap: 10px;
-  margin-top: 18px;
+  padding: 10px max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  border-top: 1px solid var(--rule);
+  background: var(--card-2);
+}
+.cz-result-actions .cz-btn {
+  min-height: 3.3rem;
+  white-space: nowrap;
 }
 .cz-result-cards {
   margin-top: 24px;
@@ -1688,6 +1695,19 @@ body[data-app="cysd"] #root {
   }
   .cz-result-head h2 {
     font-size: 1.3rem;
+  }
+  .cz-result-actions .cz-btn {
+    flex: 1 1 auto;
+    padding-inline: 12px;
+  }
+}
+@media (max-width: 350px) {
+  .cz-result-actions {
+    gap: 8px;
+  }
+  .cz-result-actions .cz-btn {
+    padding-inline: 8px;
+    font-size: 1rem;
   }
 }
 @media (hover: none) {

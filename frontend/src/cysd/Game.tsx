@@ -453,7 +453,8 @@ function ToolButton({ icon, label, onClick, disabled }: { icon: Parameters<typeo
   );
 }
 
-/** 通關畫面：印章、梅花評等、這一關每個成語的答案卡（主角成語先開） */
+/** 通關畫面：印章、梅花評等、這一關每個成語的答案卡（主角成語先開）。
+ * 「下一關」按鈕列在捲動區外面，固定在畫面最下方，答案卡再長也不用捲回去找。 */
 function Result(props: {
   level: Level;
   index: number;
@@ -473,52 +474,53 @@ function Result(props: {
   }, [fresh]);
 
   return (
-    <main className={`cz-result${fresh ? " fresh" : ""}`}>
-      <section className="cz-result-head">
-        <div className="cz-result-seal" aria-hidden="true">
-          通關
-        </div>
-        <div>
-          <h2>第 {index + 1} 關過關了！</h2>
-          <p className="cz-result-score">
-            <Blossoms count={count} />
-            <span>{hints ? `用了 ${hints} 次「填一格」` : "沒有用「填一格」"}</span>
-          </p>
-        </div>
-      </section>
+    <>
+      <main className={`cz-result${fresh ? " fresh" : ""}`}>
+        <section className="cz-result-head">
+          <div className="cz-result-seal" aria-hidden="true">
+            通關
+          </div>
+          <div>
+            <h2>第 {index + 1} 關過關了！</h2>
+            <p className="cz-result-score">
+              <Blossoms count={count} />
+              <span>{hints ? `用了 ${hints} 次「填一格」` : "沒有用「填一格」"}</span>
+            </p>
+          </div>
+        </section>
 
-      <div className="cz-result-actions">
+        <section className="cz-result-cards" aria-label="這一關的成語">
+          <div className="cz-tabs" role="tablist" aria-label="選一個成語看答案卡">
+            {level.words.map((w, wi) => (
+              <button
+                key={w.id}
+                type="button"
+                role="tab"
+                aria-selected={open === wi}
+                className={`cz-tab${wi === 0 ? " main" : ""}`}
+                onClick={() => setOpen(wi)}
+              >
+                {w.idiom}
+                {wi === 0 && <small>主角</small>}
+              </button>
+            ))}
+          </div>
+          <div className="cz-card" role="tabpanel">
+            <RevealCard key={level.words[open].id} word={level.words[open]} seal={null} stamp={false} />
+          </div>
+        </section>
+      </main>
+      <footer className="cz-result-actions">
         <button ref={nextRef} type="button" className="cz-btn primary big" onClick={props.hasNext ? props.onNext : props.onMap}>
-          {props.hasNext ? "下一關" : "全部過關了！看關卡地圖"}
+          {props.hasNext ? "下一關" : "看關卡地圖"}
           <Icon name="next" />
         </button>
         <button type="button" className="cz-btn quiet" onClick={props.onReplay}>
           <Icon name="dice" />
           換一個盤面再玩
         </button>
-      </div>
-
-      <section className="cz-result-cards" aria-label="這一關的成語">
-        <div className="cz-tabs" role="tablist" aria-label="選一個成語看答案卡">
-          {level.words.map((w, wi) => (
-            <button
-              key={w.id}
-              type="button"
-              role="tab"
-              aria-selected={open === wi}
-              className={`cz-tab${wi === 0 ? " main" : ""}`}
-              onClick={() => setOpen(wi)}
-            >
-              {w.idiom}
-              {wi === 0 && <small>主角</small>}
-            </button>
-          ))}
-        </div>
-        <div className="cz-card" role="tabpanel">
-          <RevealCard key={level.words[open].id} word={level.words[open]} seal={null} stamp={false} />
-        </div>
-      </section>
-    </main>
+      </footer>
+    </>
   );
 }
 
