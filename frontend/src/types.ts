@@ -18,6 +18,8 @@ export interface Lesson {
   title: string;
   character_count: number;
   characters: string[];
+  /** 有錯字候選、真的考得到的字（characters 的子集合） */
+  practice_characters?: string[];
 }
 
 export interface LessonsResponse {
@@ -53,5 +55,6 @@ export interface RecognizeResponse {
   confidence: number;
 }
 
-export type AppStage = "select" | "practice" | "result" | "dashboard" | "stampbook";
+/** home 是關卡地圖；book 是選課本 */
+export type AppStage = "home" | "book" | "practice" | "result" | "dashboard" | "stampbook";
 export type PracticeMode = "sentence" | "article";

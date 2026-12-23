@@ -42,6 +42,8 @@ export async function generateArticle(
   weightedChars?: Record<string, number>,
   /** 最近幾次出過的題目,讓後端避開,同一課連做兩次才不會拿到同一批題目 */
   recent?: { rounds: string[][]; variants: string[] },
+  /** 這個範圍裡還沒改對過的字；後端最多拿一半的題目來考它們 */
+  focusChars?: string[],
 ): Promise<ArticleResponse> {
   const body: Record<string, unknown> = {
     start_lesson: startLesson,
@@ -55,6 +57,9 @@ export async function generateArticle(
   if (recent && recent.rounds.length > 0) {
     body.recent_rounds = recent.rounds;
     body.recent_variants = recent.variants;
+  }
+  if (focusChars && focusChars.length > 0) {
+    body.focus_chars = focusChars;
   }
   const res = await fetch(`${API_BASE}/api/generate`, {
     method: "POST",

@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ArticleResponse, PracticeMode, WrongChar } from "../types";
 import { generateArticle, recognizeHandwriting, QuotaError } from "../api";
 import HandwritingCanvas from "./HandwritingCanvas";
@@ -12,13 +12,18 @@ import { buildWeightedChars } from "../personalization/weights";
 import { loadRecentQuestions, pushRound } from "../storage/recentQuestionsStore";
 import type { PracticeEvent } from "../storage/types";
 import QuotaModal from "../personalization/QuotaModal";
+import { Icon } from "../journey/Icons";
+import Sheet from "../journey/Sheet";
+import type { PlayTarget } from "../journey/stops";
 
 interface Props {
-  startLesson: number;
-  endLesson: number;
+  /** 這一關：哪幾課、叫什麼名字 */
+  target: PlayTarget;
   practiceMode: PracticeMode;
   gradeId: string;
   gradeLabel: string;
+  /** 這一關裡小朋友還沒改對過的字，出題時優先考 */
+  focusChars: string[];
   onFinish: (results: AnswerResult[], stampAward?: StampAward | null) => void;
   onBack: () => void;
 }
@@ -46,20 +51,23 @@ interface CharAnnotation {
 }
 
 const SENTENCE_NUMBERS = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩"];
+const PUNCTUATION = /[\s，。、；：！？「」『』（）—…\u3000]/;
 
 export default function ArticlePractice({
-  startLesson,
-  endLesson,
+  target,
   practiceMode,
   gradeId,
   gradeLabel,
+  focusChars,
   onFinish,
   onBack,
 }: Props) {
   const personalization = usePersonalization();
+  const { start: startLesson, end: endLesson } = target;
   const [startedAt] = useState(() => Date.now());
   const [article, setArticle] = useState<ArticleResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loadState, setLoadState] = useState<"loading" | "ready" | "failed">("loading");
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [selectedCharIndex, setSelectedCharIndex] = useState<number | null>(null);
   const [annotations, setAnnotations] = useState<Map<number, CharAnnotation>>(new Map());
   const [showCanvas, setShowCanvas] = useState(false);
@@ -71,14 +79,24 @@ export default function ArticlePractice({
   const { prefs, setPrefs } = usePreferences();
   const showZhuyin = prefs.showZhuyin;
   const toggleZhuyin = () => setPrefs({ showZhuyin: !showZhuyin });
-  const [results, setResults] = useState<AnswerResult[]>([]);
   const [showQuotaModal, setShowQuotaModal] = useState(false);
   const [dailyLimitMessage, setDailyLimitMessage] = useState<string | null>(null); // 今日免費辨識額度用完
   const [pendingResults, setPendingResults] = useState<AnswerResult[] | null>(null);
   const [pendingAward, setPendingAward] = useState<StampAward | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [finishing, setFinishing] = useState(false);
+
+  // 每個位置最新的一次作答。用位置當 key：同一個字重寫一次會蓋掉上一次的結果，
+  // 把對的字改錯之後再改回來，誤判也會跟著消掉——畫面上的記號和算分用的是同一份資料。
+  const resultsRef = useRef(new Map<number, AnswerResult>());
+  // 還在等辨識結果的請求。交卷時要等它們回來，不然剛寫完就交卷的那個字會被算成沒找到。
+  const inFlight = useRef(new Set<Promise<void>>());
+  const quotaHit = useRef(false);
+  // 出題時要優先考的字只看進來那一刻的；闖關中進度更新不重新出題
+  const focusRef = useRef(focusChars);
 
   useEffect(() => {
-    setLoading(true);
+    let alive = true;
     (async () => {
       let weightedChars: Record<string, number> | undefined;
       if (personalization.enabled && personalization.activeProfile) {
@@ -95,164 +113,149 @@ export default function ArticlePractice({
         endLesson,
       };
       try {
-        const article = await generateArticle(
+        const generated = await generateArticle(
           startLesson, endLesson, practiceMode, gradeId, weightedChars,
           loadRecentQuestions(recentKey),
+          focusRef.current,
         );
-        setArticle(article);
-        pushRound(recentKey, article.wrong_chars);
+        if (!alive) return;
+        setArticle(generated);
+        setLoadState("ready");
+        pushRound(recentKey, generated.wrong_chars);
       } catch {
-        alert("生成文章失敗，請重試");
-      } finally {
-        setLoading(false);
+        if (alive) setLoadState("failed");
       }
     })();
-  }, [startLesson, endLesson, practiceMode, gradeId, personalization.enabled, personalization.activeProfile]);
+    return () => {
+      alive = false;
+    };
+  }, [startLesson, endLesson, practiceMode, gradeId, personalization.enabled, personalization.activeProfile, loadAttempt]);
 
-  // Fire-and-forget recognition for a wrong character
-  const recognizeWrongChar = useCallback(
-    (imageData: string, charIndex: number, wrongChar: WrongChar) => {
-      // Set pending annotation immediately
-      const pendingAnnotation: CharAnnotation = {
-        charIndex,
-        imageData,
-        isCorrect: false,
-        userChar: "…",
+  const track = (p: Promise<void>) => {
+    inFlight.current.add(p);
+    p.finally(() => inFlight.current.delete(p));
+  };
+
+  const dropAnnotation = (charIndex: number) =>
+    setAnnotations((prev) => {
+      const next = new Map(prev);
+      next.delete(charIndex);
+      return next;
+    });
+
+  /** 今天的免費辨識次數用完了：這一關沒辦法公平地算分，所以整關不算（見下面的面板） */
+  const hitDailyLimit = (err: QuotaError, charIndex: number) => {
+    quotaHit.current = true;
+    setDailyLimitMessage(err.message);
+    dropAnnotation(charIndex);
+  };
+
+  // 小朋友點了一個真的錯字：送去辨識他寫的字對不對
+  const recognizeWrongChar = (imageData: string, charIndex: number, wrongChar: WrongChar) => {
+    setAnnotations((prev) =>
+      new Map(prev).set(charIndex, { charIndex, imageData, isCorrect: false, userChar: "…", type: "found_wrong", pending: true }),
+    );
+    const settle = (isCorrect: boolean, userChar: string) => {
+      setAnnotations((prev) => new Map(prev).set(charIndex, { charIndex, imageData, isCorrect, userChar, type: "found_wrong" }));
+      resultsRef.current.set(charIndex, {
+        wrongChar: wrongChar.wrong_char,
+        correctChar: wrongChar.correct_char,
+        userAnswer: userChar,
+        isCorrect,
+        lesson: wrongChar.lesson,
+        lessonTitle: wrongChar.lesson_title,
+        word: wrongChar.word,
+        gradeId,
         type: "found_wrong",
-        pending: true,
-      };
-      setAnnotations((prev) => new Map(prev).set(charIndex, pendingAnnotation));
-
-      recognizeHandwriting(imageData, wrongChar.correct_char)
-        .then((response) => {
-          const annotation: CharAnnotation = {
-            charIndex,
-            imageData,
-            isCorrect: response.is_correct,
-            userChar: response.recognized_char,
-            type: "found_wrong",
-          };
-          setAnnotations((prev) => new Map(prev).set(charIndex, annotation));
-
-          const result: AnswerResult = {
-            wrongChar: wrongChar.wrong_char,
-            correctChar: wrongChar.correct_char,
-            userAnswer: response.recognized_char,
-            isCorrect: response.is_correct,
-            lesson: wrongChar.lesson,
-            lessonTitle: wrongChar.lesson_title,
-            word: wrongChar.word,
-            gradeId,
-            type: "found_wrong",
-            imageData,
-          };
-          setResults((prev) => [
-            ...prev.filter(
-              (r) =>
-                !(
-                  r.type === "found_wrong" &&
-                  r.wrongChar === wrongChar.wrong_char
-                )
-            ),
-            result,
-          ]);
-        })
-        .catch((err) => {
-          if (err instanceof QuotaError) {
-            // 額度用完：不給分也不扣分，把等待中的標記拿掉，畫面顯示訊息
-            setDailyLimitMessage(err.message);
-            setAnnotations((prev) => {
-              const next = new Map(prev);
-              next.delete(charIndex);
-              return next;
-            });
-            return;
-          }
-          // Fallback: treat as correct
-          const annotation: CharAnnotation = {
-            charIndex,
-            imageData,
-            isCorrect: true,
-            userChar: wrongChar.correct_char,
-            type: "found_wrong",
-          };
-          setAnnotations((prev) => new Map(prev).set(charIndex, annotation));
-        });
-    },
-    [gradeId]
-  );
-
-  // Fire-and-forget recognition for a correct character (false alarm check)
-  const recognizeCorrectChar = useCallback(
-    (imageData: string, charIndex: number, originalChar: string) => {
-      // Set pending annotation
-      const pendingAnnotation: CharAnnotation = {
-        charIndex,
         imageData,
-        isCorrect: false,
-        userChar: "…",
-        type: "false_alarm",
-        pending: true,
-      };
-      setAnnotations((prev) => new Map(prev).set(charIndex, pendingAnnotation));
+      });
+    };
+    track(
+      recognizeHandwriting(imageData, wrongChar.correct_char)
+        .then((response) => settle(response.is_correct, response.recognized_char))
+        .catch((err) => {
+          if (err instanceof QuotaError) return hitDailyLimit(err, charIndex);
+          // 伺服器或網路出錯、沒辦法判斷：當成寫對。小朋友確實找到了錯字，
+          // 不該因為我們這邊的故障被扣分；畫面上的記號和算分也要一致。
+          settle(true, wrongChar.correct_char);
+        }),
+    );
+  };
 
+  // 小朋友點了一個本來就對的字：寫的還是原來的字就沒事，寫成別的字算誤判
+  const recognizeCorrectChar = (imageData: string, charIndex: number, originalChar: string) => {
+    setAnnotations((prev) =>
+      new Map(prev).set(charIndex, { charIndex, imageData, isCorrect: false, userChar: "…", type: "false_alarm", pending: true }),
+    );
+    track(
       recognizeHandwriting(imageData, originalChar)
         .then((response) => {
           if (response.recognized_char === originalChar) {
             // No penalty — they confirmed the character is correct
-            setAnnotations((prev) => {
-              const next = new Map(prev);
-              next.delete(charIndex);
-              return next;
-            });
-          } else {
-            // False alarm (penalty)
-            const annotation: CharAnnotation = {
-              charIndex,
-              imageData,
-              isCorrect: false,
-              userChar: response.recognized_char,
-              type: "false_alarm",
-            };
-            setAnnotations((prev) => new Map(prev).set(charIndex, annotation));
-
-            const result: AnswerResult = {
-              wrongChar: originalChar,
-              correctChar: originalChar,
-              userAnswer: response.recognized_char,
-              isCorrect: false,
-              lesson: 0,
-              lessonTitle: "",
-              word: "",
-              gradeId,
-              type: "false_alarm",
-              imageData,
-            };
-            setResults((prev) => [...prev, result]);
+            dropAnnotation(charIndex);
+            resultsRef.current.delete(charIndex);
+            return;
           }
+          setAnnotations((prev) =>
+            new Map(prev).set(charIndex, { charIndex, imageData, isCorrect: false, userChar: response.recognized_char, type: "false_alarm" }),
+          );
+          resultsRef.current.set(charIndex, {
+            wrongChar: originalChar,
+            correctChar: originalChar,
+            userAnswer: response.recognized_char,
+            isCorrect: false,
+            lesson: 0,
+            lessonTitle: "",
+            word: "",
+            gradeId,
+            type: "false_alarm",
+            imageData,
+          });
         })
         .catch((err) => {
-          if (err instanceof QuotaError) setDailyLimitMessage(err.message);
-          // Recognition failed — remove pending, no penalty
-          setAnnotations((prev) => {
-            const next = new Map(prev);
-            next.delete(charIndex);
-            return next;
-          });
-        });
-    },
-    [gradeId]
-  );
+          if (err instanceof QuotaError) return hitDailyLimit(err, charIndex);
+          // 沒辦法判斷：不扣分
+          dropAnnotation(charIndex);
+          resultsRef.current.delete(charIndex);
+        }),
+    );
+  };
 
-  if (loading) {
-    return <div className="loader">{practiceMode === "sentence" ? "正在生成練習句子..." : "正在生成練習文章..."}</div>;
+  if (loadState === "loading") {
+    return (
+      <div className="rw-screen rw-intro">
+        <span className={`rw-tile${target.kind === "lesson" ? "" : " boss"}`} aria-hidden="true">
+          {target.kind === "lesson" ? focusRef.current[0] ?? target.chars[0] : "關"}
+        </span>
+        <h1>{target.name}</h1>
+        <p className="rw-intro-title">{target.title}</p>
+        <p className="loader">正在出題…</p>
+      </div>
+    );
   }
 
   if (!article) {
     return (
-      <div className="error">
-        無法生成文章
-        <button onClick={onBack}>返回</button>
+      <div className="rw-screen rw-intro">
+        <h1>{target.name}</h1>
+        <div className="rw-notice" role="alert">
+          <p>題目沒有出成功，可能是網路斷了。</p>
+          <div className="rw-btn-row">
+            <button
+              type="button"
+              className="rw-btn primary"
+              onClick={() => {
+                setLoadState("loading");
+                setLoadAttempt((n) => n + 1);
+              }}
+            >
+              再出一次題
+            </button>
+            <button type="button" className="rw-btn" onClick={onBack}>
+              回地圖
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -260,15 +263,13 @@ export default function ArticlePractice({
   const handleCharClick = (charIndex: number, char: string) => {
     // Skip if recognition is still pending
     const existing = annotations.get(charIndex);
-    if (existing?.pending) return;
+    if (existing?.pending || finishing) return;
 
     // Skip punctuation and whitespace
-    if (/[\s，。、；：！？「」『』（）—…\u3000]/.test(char)) return;
+    if (PUNCTUATION.test(char)) return;
 
     // Check if this is a wrong character
-    const wrongChar = article.wrong_chars.find(
-      (wc) => wc.position === charIndex
-    );
+    const wrongChar = article.wrong_chars.find((wc) => wc.position === charIndex);
 
     // Every character opens the handwriting canvas
     setCurrentClickedChar({ index: charIndex, char, wrongChar: wrongChar || null });
@@ -276,7 +277,7 @@ export default function ArticlePractice({
     setShowCanvas(true);
   };
 
-  const handleCanvasSubmit = (imageData: string, _drawnChar: string) => {
+  const handleCanvasSubmit = (imageData: string) => {
     if (!currentClickedChar || selectedCharIndex === null) return;
 
     const { wrongChar } = currentClickedChar;
@@ -296,25 +297,31 @@ export default function ArticlePractice({
   };
 
   const handleFinish = async () => {
-    const allResults = [...results];
+    if (finishing) return;
+    setConfirmOpen(false);
+    setFinishing(true);
+    // 等還在辨識的字都有結果再算分
+    await Promise.allSettled([...inFlight.current]);
+    if (quotaHit.current) {
+      setFinishing(false);
+      return; // 額度用完的面板已經打開，這一關不算分
+    }
+
+    const allResults = [...resultsRef.current.values()];
     // Mark unfound wrong chars as missed
     for (const wc of article.wrong_chars) {
-      const found = allResults.find(
-        (r) => r.type === "found_wrong" && r.correctChar === wc.correct_char && r.wrongChar === wc.wrong_char,
-      );
-      if (!found) {
-        allResults.push({
-          wrongChar: wc.wrong_char,
-          correctChar: wc.correct_char,
-          userAnswer: "",
-          isCorrect: false,
-          lesson: wc.lesson,
-          lessonTitle: wc.lesson_title,
-          word: wc.word,
-          gradeId,
-          type: "missed",
-        });
-      }
+      if (resultsRef.current.has(wc.position)) continue;
+      allResults.push({
+        wrongChar: wc.wrong_char,
+        correctChar: wc.correct_char,
+        userAnswer: "",
+        isCorrect: false,
+        lesson: wc.lesson,
+        lessonTitle: wc.lesson_title,
+        word: wc.word,
+        gradeId,
+        type: "missed",
+      });
     }
 
     let needsModal = false;
@@ -365,7 +372,14 @@ export default function ArticlePractice({
     onFinish(allResults, stampAward);
   };
 
-  const answeredCount = [...annotations.values()].filter((a) => !a.pending).length;
+  // 上方的進度：這一關有幾個錯字、找到幾個（寫對的和寫錯的分開算）
+  const settled = [...annotations.values()].filter((a) => !a.pending);
+  const foundRight = settled.filter((a) => a.type === "found_wrong" && a.isCorrect).length;
+  const foundButWrong = settled.filter((a) => a.type === "found_wrong" && !a.isCorrect).length;
+  const falseAlarms = settled.filter((a) => a.type === "false_alarm").length;
+  const found = foundRight + foundButWrong;
+  const total = article.total_wrong;
+  const waiting = annotations.size - settled.length;
 
   // Split zhuyin into body + side-tone, following the rules in
   // memory/project_zhuyin_rules.md:
@@ -422,7 +436,7 @@ export default function ArticlePractice({
       }
 
       const annotation = annotations.get(index);
-      const isPunctuation = /[\s，。、；：！？「」『』（）—…\u3000]/.test(char);
+      const isPunctuation = PUNCTUATION.test(char);
 
       let charClass = "article-char";
       if (annotation) {
@@ -474,7 +488,7 @@ export default function ArticlePractice({
               }`}
             >
               {annotation.pending
-                ? "⏳"
+                ? "…"
                 : annotation.type === "found_wrong"
                 ? annotation.isCorrect
                   ? annotation.userChar
@@ -490,40 +504,56 @@ export default function ArticlePractice({
   };
 
   return (
-    <div className="practice-container">
-      <div className="practice-header">
-        <button className="back-btn" onClick={onBack}>
-          ← 返回
+    <div className="practice-container rw-play">
+      <div className="rw-play-head">
+        <button type="button" className="rw-link-back" onClick={onBack}>
+          <Icon name="back" />
+          地圖
         </button>
-        <div className="progress-info">
-          <span>已作答 {answeredCount} 個字</span>
-        </div>
-        <button
-          className="zhuyin-toggle-btn"
-          onClick={toggleZhuyin}
-        >
-          {showZhuyin ? "隱藏注音" : "顯示注音"}
+        <h1 className="rw-play-title">
+          {target.name}
+          <span>{target.title}</span>
+        </h1>
+        <button type="button" className="rw-chip-btn" onClick={toggleZhuyin} aria-pressed={showZhuyin}>
+          {showZhuyin ? "關掉注音" : "顯示注音"}
         </button>
       </div>
 
-      <div className="instruction-bar">
-        {practiceMode === "sentence"
-          ? "💡 點擊句子中你認為是錯字的字，手寫出正確的字！"
-          : "💡 點擊文章中你認為是錯字的字，手寫出正確的字！"}
+      <div className="rw-tracker" role="status" aria-live="polite">
+        <span className="rw-rings" aria-hidden="true">
+          {Array.from({ length: total }, (_, i) => (
+            <i key={i} className={i < foundRight ? "right" : i < found ? "wrong" : ""} />
+          ))}
+        </span>
+        <span className="rw-tracker-text">
+          {found >= total ? (
+            <>
+              <b>{total} 個錯字都找到了！</b>
+              {foundButWrong > 0 ? `有 ${foundButWrong} 個寫得不對，可以點它再寫一次。` : "可以交卷了。"}
+            </>
+          ) : (
+            <>
+              這一關藏了 <b>{total}</b> 個錯字，你找到 <b>{found}</b> 個。
+            </>
+          )}
+          {falseAlarms > 0 && <span className="rw-tracker-warn">有 {falseAlarms} 個字本來是對的，被改掉了。</span>}
+        </span>
       </div>
-      {dailyLimitMessage && (
-        <div className="error daily-limit" role="alert">
-          🚫 {dailyLimitMessage}。今天無法再辨識手寫，明天會重新計算。
-        </div>
-      )}
+
+      <p className="rw-play-how">點一下你覺得寫錯的字，再寫出對的字。</p>
 
       <div className={`article-display ${showZhuyin ? "with-zhuyin" : ""}`}>
         {renderArticle()}
       </div>
 
       <div className="practice-footer">
-        <button className="finish-btn" onClick={handleFinish}>
-          結束練習，查看結果 📊
+        <button
+          type="button"
+          className={`rw-btn big ${found >= total ? "primary" : "go"}`}
+          disabled={finishing}
+          onClick={() => (found + waiting >= total ? handleFinish() : setConfirmOpen(true))}
+        >
+          {finishing ? "正在看剛剛寫的字…" : "交卷"}
         </button>
       </div>
 
@@ -537,6 +567,41 @@ export default function ArticlePractice({
           }}
         />
       )}
+
+      <Sheet
+        open={confirmOpen}
+        title="還有錯字沒找到"
+        onClose={() => setConfirmOpen(false)}
+        footer={
+          <div className="rw-btn-row">
+            <button type="button" className="rw-btn primary" onClick={() => setConfirmOpen(false)}>
+              再找找看
+            </button>
+            <button type="button" className="rw-btn" onClick={handleFinish}>
+              直接交卷
+            </button>
+          </div>
+        }
+      >
+        <p className="rw-sheet-lead">
+          這一關有 {total} 個錯字，你找到 {found + waiting} 個，還有 {total - found - waiting} 個沒找到。沒找到的會算錯。
+        </p>
+      </Sheet>
+
+      <Sheet
+        open={dailyLimitMessage !== null}
+        title="今天的辨識次數用完了"
+        onClose={onBack}
+        footer={
+          <button type="button" className="rw-btn primary big" onClick={onBack}>
+            回地圖
+          </button>
+        }
+      >
+        <p className="rw-sheet-lead">
+          {dailyLimitMessage}，今天沒辦法再看你寫的字。這一關不算分，也不會記成沒過關。明天再來挑戰！
+        </p>
+      </Sheet>
 
       {showQuotaModal && (
         <QuotaModal

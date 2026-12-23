@@ -45,6 +45,6 @@ if (name === "yzqj") {
   document.head.appendChild(preload);
 }
 // Portal 與一字千金各自在元件內設定 document.title；改錯字神器沒有，所以在這裡補
-if (name === "rightwrite") document.title = "改錯字練習 · RightWrite";
+if (name === "rightwrite") document.title = "改錯字神器 · 國語學習樂園";
 
 createRoot(document.getElementById("root")!).render(<StrictMode>{element}</StrictMode>);

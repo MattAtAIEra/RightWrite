@@ -3,10 +3,24 @@ import type { AnswerResult } from "./ArticlePractice";
 import { recognizeHandwriting, QuotaError } from "../api";
 import StampSeal from "../rewards/StampSeal";
 import { STAMP_LABELS, type StampAward } from "../rewards/types";
+import { CharCells, MarkSeal } from "../journey/JourneyHome";
+import { collectedOf, type Journey } from "../journey/progress";
+import { isPass, markOf, moreToPass, percentOf, scoreOf } from "../journey/score";
+import type { PlayTarget, Stop } from "../journey/stops";
 
 interface Props {
   results: AnswerResult[];
   stampAward?: StampAward | null;
+  /** 剛剛玩的那一關 */
+  target: PlayTarget;
+  /** 這一次闖關之前、之後的進度；兩個一比就知道哪些字是第一次改對、評等有沒有進步 */
+  before: Journey;
+  after: Journey;
+  /** 這一冊所有考得到的字 */
+  bookChars: string[];
+  /** 建議接著玩的下一關；沒有（全部過關，或就是剛剛這一關）是 null */
+  next: Stop | null;
+  onNext: () => void;
   onRetry: () => void;
   onBack: () => void;
 }
@@ -152,7 +166,7 @@ function CorrectionCanvas({ correctChar, onClose }: { correctChar: string; onClo
         <span className="correction-target">請寫：<strong>{correctChar}</strong></span>
         <button className="correction-close" onClick={onClose}>關閉</button>
       </div>
-      <p className="correction-tip">✏️ 請用工整的筆順來書寫，不要潦草，影響判斷</p>
+      <p className="correction-tip">一筆一筆慢慢寫，寫得太潦草會看不出來。</p>
       <canvas
         ref={canvasRef}
         className="correction-canvas"
@@ -171,16 +185,16 @@ function CorrectionCanvas({ correctChar, onClose }: { correctChar: string; onClo
           onClick={handleVerify}
           disabled={!hasDrawn || verifying}
         >
-          {verifying ? "判斷中…" : "驗證 ✓"}
+          {verifying ? "正在看…" : "看看對不對"}
         </button>
       </div>
       {verifyResult && (
         <div className={`correction-feedback ${verifyResult.correct ? "ok" : "no"}`}>
           {verifyResult.recognized === "__limit__"
-            ? "🚫 今日使用已經達到免費額度的上限，明天再來練習吧！"
+            ? "今天的辨識次數用完了，明天再來練習。"
             : verifyResult.correct
-              ? "🎉 太棒了，寫對了！"
-              : "再試一次！記得工整書寫喔～"}
+              ? "寫對了！"
+              : "還不對，清除之後再寫一次。"}
         </div>
       )}
     </div>
@@ -200,6 +214,7 @@ function ConfettiCelebration() {
       ],
       drift: -30 + Math.random() * 60,
       rotation: Math.random() * 360,
+      round: Math.random() > 0.5,
     }))
   );
 
@@ -216,7 +231,7 @@ function ConfettiCelebration() {
             backgroundColor: p.color,
             animationDelay: `${p.delay}s`,
             animationDuration: `${p.duration}s`,
-            borderRadius: Math.random() > 0.5 ? "50%" : "2px",
+            borderRadius: p.round ? "50%" : "2px",
             ["--drift" as string]: `${p.drift}px`,
             ["--rotation" as string]: `${p.rotation}deg`,
           }}
@@ -226,131 +241,134 @@ function ConfettiCelebration() {
   );
 }
 
-function CelebrationStars({ accuracy }: { accuracy: number }) {
-  if (accuracy < 60) return null;
-  return (
-    <svg
-      viewBox="0 0 300 60"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      style={{ width: "240px", margin: "0 auto 4px", display: "block", overflow: "visible" }}
-    >
-      <g opacity="0.8">
-        <path d="M40 30l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z" fill="#b3852f">
-          <animateTransform attributeName="transform" type="rotate" values="0 40 35;360 40 35" dur="6s" repeatCount="indefinite" />
-        </path>
-        <path d="M150 15l4 8 8 1-6 6 1 8-7-4-7 4 1-8-6-6 8-1z" fill="#b23a2e">
-          <animateTransform attributeName="transform" type="rotate" values="0 150 22;-360 150 22" dur="8s" repeatCount="indefinite" />
-        </path>
-        <path d="M260 28l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z" fill="#2f5566">
-          <animateTransform attributeName="transform" type="rotate" values="0 260 33;360 260 33" dur="7s" repeatCount="indefinite" />
-        </path>
-        <circle cx="90" cy="25" r="4" fill="#b3852f" opacity="0.6">
-          <animate attributeName="r" values="4;6;4" dur="2s" repeatCount="indefinite" />
-        </circle>
-        <circle cx="210" cy="20" r="3" fill="#b23a2e" opacity="0.6">
-          <animate attributeName="r" values="3;5;3" dur="2.5s" repeatCount="indefinite" />
-        </circle>
-      </g>
-    </svg>
-  );
-}
-
-export default function ResultView({ results, stampAward, onRetry, onBack }: Props) {
-  const [showConfetti, setShowConfetti] = useState(false);
+export default function ResultView({
+  results,
+  stampAward,
+  target,
+  before,
+  after,
+  bookChars,
+  next,
+  onNext,
+  onRetry,
+  onBack,
+}: Props) {
   const [showStamps, setShowStamps] = useState(() => (stampAward?.newStamps.length ?? 0) > 0);
   const [correctionTarget, setCorrectionTarget] = useState<string | null>(null);
 
   const wrongCharResults = results.filter((r) => r.type === "found_wrong" || r.type === "missed");
   const falseAlarms = results.filter((r) => r.type === "false_alarm");
 
-  const correctCount = wrongCharResults.filter((r) => r.isCorrect).length;
-  const totalWrong = wrongCharResults.length;
-  const denominator = totalWrong + falseAlarms.length;
-  const accuracy = denominator > 0 ? Math.round((correctCount / denominator) * 100) : 0;
+  const score = scoreOf(results);
+  const percent = percentOf(score.accuracy);
+  const mark = markOf(percent);
+  const passed = isPass(percent);
+  const perfect = percent === 100;
+  const onMap = target.kind !== "custom";
 
-  useEffect(() => {
-    if (accuracy === 100) {
-      setShowConfetti(true);
-      const timer = setTimeout(() => setShowConfetti(false), 4000);
-      return () => clearTimeout(timer);
-    }
-  }, [accuracy]);
+  // 這一關之前最好的成績（第一次玩是 null），和現在最好的成績
+  const prevBest = before.levels[target.key]?.best ?? null;
+  const prevMark = prevBest === null ? null : markOf(prevBest);
+  const bestMark = markOf(after.levels[target.key]?.best ?? percent);
 
-  // Traditional academic grade marks (評等), rendered as a 硃砂 seal
-  const getGradeMark = (acc: number) => {
-    if (acc === 100) return "優";
-    if (acc >= 80) return "甲";
-    if (acc >= 60) return "乙";
-    if (acc >= 40) return "丙";
-    return "丁";
-  };
+  // 這一次改對的字；其中以前沒改對過的，是這一次新收進這一冊的
+  const fixed = [...new Set(results.filter((r) => r.type === "found_wrong" && r.isCorrect).map((r) => r.correctChar))];
+  const fresh = new Set(fixed.filter((ch) => !before.chars.has(ch)));
+  const levelGot = collectedOf(after, target.chars).length;
+  const bookGot = collectedOf(after, bookChars).length;
 
-  const getMessage = (acc: number) => {
-    if (acc === 100) return "太厲害了！全部答對！";
-    if (acc >= 80) return "表現很棒！繼續加油！";
-    if (acc >= 60) return "不錯喔！再練習會更好！";
-    if (acc >= 40) return "加油！多練習幾次就會進步！";
-    return "沒關係！我們再練習一次吧！";
-  };
+  const title = !onMap ? "練習完成" : passed ? `${target.name}過關！` : `${target.name}還沒過關`;
+  let cheer: string;
+  if (!passed) {
+    const more = moreToPass(score);
+    cheer =
+      prevMark !== null
+        ? `這一關之前已經過關，最好的成績還是「${prevMark}」。`
+        : score.foundCorrect + more > score.totalWrong || more === 0
+          ? "把對的字改掉會扣分。下一次只改真的寫錯的字，再試一次！"
+          : `再改對 ${more} 個就過關了，再試一次！`;
+  } else if (prevMark === null) {
+    cheer = perfect ? "全部改對，拿到「優」！" : `拿到「${mark}」。全部改對就是「優」。`;
+  } else if (prevBest !== null && percent > prevBest && mark !== prevMark) {
+    cheer = `上一次是「${prevMark}」，這一次進步到「${mark}」！`;
+  } else if (bestMark !== mark) {
+    cheer = `這一次是「${mark}」，這一關最好的成績還是「${bestMark}」。`;
+  } else {
+    cheer = perfect ? "又是全部改對，「優」！" : `和最好的成績一樣是「${mark}」。全部改對就是「優」。`;
+  }
 
   const getStatusLabel = (r: AnswerResult) => {
-    if (r.type === "missed") return "✗ 未找到";
-    if (r.isCorrect) return "✓ 答對";
-    return "✗ 答錯";
+    if (r.type === "missed") return "沒找到";
+    if (r.isCorrect) return "改對了";
+    return "寫錯了";
   };
 
-  const circleColor = accuracy >= 60 ? "#5a7a4e" : "#b3852f";
-
   return (
-    <div className="result-container">
-      {showConfetti && <ConfettiCelebration />}
+    <div className="result-container rw-result">
+      {perfect && <ConfettiCelebration />}
       {showStamps && stampAward && (
         <StampCelebration award={stampAward} onClose={() => setShowStamps(false)} />
       )}
 
-      <div className="result-header">
-        <CelebrationStars accuracy={accuracy} />
-        <div className={`result-emoji ${accuracy === 100 ? "perfect-bounce" : ""}`}>
-          {getGradeMark(accuracy)}
+      <header className={`rw-outcome${passed ? " passed" : ""}`}>
+        <MarkSeal percent={percent} size="lg" />
+        <div className="rw-outcome-text">
+          <h1>{title}</h1>
+          <p className="rw-outcome-score">
+            {score.totalWrong} 個錯字改對 <b>{score.foundCorrect}</b> 個
+            {score.falseAlarms > 0 && `，有 ${score.falseAlarms} 個對的字被改掉`}
+            ，{percent} 分
+          </p>
+          <p className="rw-outcome-cheer">{cheer}</p>
         </div>
-        {accuracy === 100 && (
-          <div className="perfect-banner">恭喜全對</div>
-        )}
-        <h2>{getMessage(accuracy)}</h2>
-      </div>
+      </header>
 
-      <div className="accuracy-display">
-        <div className="accuracy-circle">
-          <svg viewBox="0 0 100 100">
-            <circle cx="50" cy="50" r="45" fill="none" stroke="#d8c5a6" strokeWidth="8" />
-            <circle
-              cx="50" cy="50" r="45" fill="none"
-              stroke={circleColor} strokeWidth="8"
-              strokeDasharray={`${accuracy * 2.83} ${283 - accuracy * 2.83}`}
-              strokeDashoffset="70.75" strokeLinecap="round"
-              transform="rotate(-90 50 50)"
-            />
-          </svg>
-          <div className="accuracy-text">
-            <span className="accuracy-number">{accuracy}</span>
-            <span className="accuracy-percent">%</span>
-          </div>
-        </div>
-        <div className="accuracy-detail">
-          找對 {correctCount} / {totalWrong} 個錯字
-          {falseAlarms.length > 0 && (
-            <span className="false-alarm-count">，誤判 {falseAlarms.length} 個</span>
+      {fixed.length > 0 && (
+        <section className="rw-gain" aria-label="這一次改對的字">
+          <h2>
+            這一次改對的字
+            {fresh.size > 0 && <small>有 {fresh.size} 個是第一次改對</small>}
+          </h2>
+          <CharCells chars={fixed} journey={after} fresh={fresh} />
+          <p>
+            {target.kind === "lesson" &&
+              (levelGot === target.chars.length
+                ? `${target.name}的 ${target.chars.length} 個字全部改對了！`
+                : `${target.name}的 ${target.chars.length} 個字，你改對了 ${levelGot} 個。`)}
+            這一冊改對 {bookGot}／{bookChars.length} 個字。
+          </p>
+        </section>
+      )}
+
+      {stampAward && (
+        <p className="result-week-progress">
+          這禮拜已經練習 {stampAward.weeklyCount}／{stampAward.weeklyGoal} 次
+          {stampAward.progress.activeReward && (
+            <>
+              ，印章有 {stampAward.progress.unredeemed}／{stampAward.progress.activeReward.targetStamps} 個
+            </>
           )}
-        </div>
-        {stampAward && (
-          <div className="result-week-progress">
-            本週已練習 {stampAward.weeklyCount} / {stampAward.weeklyGoal} 次
-            {stampAward.progress.activeReward && (
-              <>・集章 {stampAward.progress.unredeemed} / {stampAward.progress.activeReward.targetStamps} 個</>
-            )}
-          </div>
+        </p>
+      )}
+
+      <div className="rw-result-actions">
+        {passed && next ? (
+          <>
+            <button type="button" className="rw-btn primary big" onClick={onNext}>
+              下一關：{next.name}
+            </button>
+            <button type="button" className="rw-btn" onClick={onRetry}>
+              {perfect || !onMap ? "再玩一次這一關" : "再挑戰一次，拿「優」"}
+            </button>
+          </>
+        ) : (
+          <button type="button" className="rw-btn primary big" onClick={onRetry}>
+            {!onMap ? "同一個範圍再練一次" : passed ? (perfect ? "再玩一次這一關" : "再挑戰一次，拿「優」") : "再試一次"}
+          </button>
         )}
+        <button type="button" className="rw-btn" onClick={onBack}>
+          回地圖
+        </button>
       </div>
 
       <div className="result-details">
@@ -366,16 +384,16 @@ export default function ResultView({ results, stampAward, onRetry, onBack }: Pro
                   {r.wrongChar}
                   <small>（錯字）</small>
                 </span>
-                <span className="arrow">→</span>
+                <span className="arrow" aria-hidden="true">→</span>
                 {r.type === "found_wrong" && r.imageData ? (
                   <>
                     <span className="user-handwriting">
-                      <img src={r.imageData} alt="手寫" className="handwriting-img" />
+                      <img src={r.imageData} alt="你寫的字" className="handwriting-img" />
                       <small>（你寫的）</small>
                     </span>
                     {!r.isCorrect && (
                       <>
-                        <span className="arrow">→</span>
+                        <span className="arrow" aria-hidden="true">→</span>
                         <span className="correct-display">
                           {r.correctChar}
                           <small>（正確）</small>
@@ -420,7 +438,7 @@ export default function ResultView({ results, stampAward, onRetry, onBack }: Pro
 
         {falseAlarms.length > 0 && (
           <>
-            <h3 className="false-alarm-title">誤判紀錄（把對的字改錯）</h3>
+            <h3 className="false-alarm-title">本來是對的字，被改掉了</h3>
             <div className="result-list">
               {falseAlarms.map((r, i) => (
                 <div key={`fa-${i}`} className="result-item incorrect false-alarm-item">
@@ -429,36 +447,27 @@ export default function ResultView({ results, stampAward, onRetry, onBack }: Pro
                       {r.correctChar}
                       <small>（原本正確）</small>
                     </span>
-                    <span className="arrow">→</span>
+                    <span className="arrow" aria-hidden="true">→</span>
                     {r.imageData ? (
                       <span className="user-handwriting">
-                        <img src={r.imageData} alt="手寫" className="handwriting-img" />
-                        <small>（誤改為）</small>
+                        <img src={r.imageData} alt="你寫的字" className="handwriting-img" />
+                        <small>（你改成）</small>
                       </span>
                     ) : (
                       <span className="wrong-display">
                         {r.userAnswer}
-                        <small>（誤改為）</small>
+                        <small>（你改成）</small>
                       </span>
                     )}
                   </div>
                   <div className="result-meta">
-                    <span className={`status-tag fail`}>✗ 誤判扣分</span>
+                    <span className={`status-tag fail`}>扣分</span>
                   </div>
                 </div>
               ))}
             </div>
           </>
         )}
-      </div>
-
-      <div className="result-actions">
-        <button className="retry-btn" onClick={onRetry}>
-          再練習一次
-        </button>
-        <button className="home-btn" onClick={onBack}>
-          回到首頁
-        </button>
       </div>
     </div>
   );

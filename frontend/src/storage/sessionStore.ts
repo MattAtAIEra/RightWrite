@@ -5,6 +5,7 @@ import { putImage } from "./imageStore";
 import { isSkippingImages } from "./skipImagesFlag";
 import { ensureRoomForImage } from "./quota";
 import type { Session, PracticeEvent, SessionSummary } from "./types";
+import { scoreOf } from "../journey/score";
 
 export interface RecordSessionInput {
   profileId: string;
@@ -19,26 +20,9 @@ export interface RecordSessionInput {
 }
 
 function summarize(events: PracticeEvent[]): SessionSummary {
-  let foundCorrect = 0;
-  let foundWrong = 0;
-  let missed = 0;
-  let falseAlarms = 0;
-  for (const e of events) {
-    if (e.type === "found_wrong") {
-      if (e.isCorrect) foundCorrect++;
-      else foundWrong++;
-    } else if (e.type === "missed") missed++;
-    else if (e.type === "false_alarm") falseAlarms++;
-  }
-  const totalWrong = foundCorrect + foundWrong + missed;
-  const denom = totalWrong + falseAlarms;
-  return {
-    totalWrong,
-    foundCorrect,
-    falseAlarms,
-    missed,
-    accuracy: denom > 0 ? foundCorrect / denom : 0,
-  };
+  // 算分規則只有一份，在 journey/score.ts（成績畫面和關卡地圖也用它）
+  const { totalWrong, foundCorrect, falseAlarms, missed, accuracy } = scoreOf(events);
+  return { totalWrong, foundCorrect, falseAlarms, missed, accuracy };
 }
 
 export interface RecordSessionResult {

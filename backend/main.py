@@ -102,6 +102,9 @@ class GenerateArticleRequest(BaseModel):
     recent_rounds: list[list[str]] | None = None
     # 前幾次出過的「詞|正字|錯字」變體,用來讓重複的詞至少換一個錯字。
     recent_variants: list[str] | None = None
+    # 這位小朋友在這個範圍裡還沒改對過的字。每次最多拿一半的題目來考這些字,
+    # 關卡地圖上「這一課的字全部改對」才一定做得到(見 _pick_focus_entries)。
+    focus_chars: list[str] | None = None
 
 
 class GenerateArticleResponse(BaseModel):
@@ -256,6 +259,75 @@ def _pick_words_with_rotation(
     return selected
 
 
+# 一次請求最多看幾個 focus_chars。一冊課本大約 250 個生字,多的直接丟掉。
+_MAX_FOCUS_CHARS = 400
+
+
+def _pick_focus_entries(
+    usable: list[dict],
+    range_chars: list[dict],
+    char_lookup: dict[str, list[str]],
+    focus_chars: list[str] | None,
+    limit: int,
+    recent_rounds: list[list[str]] | None,
+) -> list[dict]:
+    """替「還沒改對過的字」各出一題,最多 limit 題。
+
+    為什麼需要:_pick_variant 在一個詞裡只挑同音/近音的字來錯,所以「碧綠」
+    永遠錯在「綠」,「碧」這個字照一般規則一輩子考不到(整份題庫有 56 個這
+    樣的字)。範圍大於一課時,沒被任何詞語收進來的生字也不會進題庫。前端的
+    關卡地圖要讓小朋友把一課的字全部改對,所以由前端告訴後端還缺哪些字,這
+    裡保證它們出得來。
+
+    做法:每個字找一個含有它的詞,把 _swappable 縮到只剩這個字,後面的
+    _pick_variant 就只能錯在它身上;找不到詞就用單字出題。先挑最近幾輪沒出
+    過的詞,不夠才用出過的,免得連續兩次看到同一批句子。
+    """
+    if not focus_chars or limit <= 0:
+        return []
+    wanted = [ch for ch in dict.fromkeys(focus_chars[:_MAX_FOCUS_CHARS]) if ch in char_lookup]
+    random.shuffle(wanted)
+    char_info = {c["char"]: c for c in range_chars}
+    recent_words = {w for words in (recent_rounds or []) for w in words}
+
+    picked: list[dict] = []
+    used_words: set[str] = set()
+    done: set[str] = set()
+    for allow_recent in (False, True):
+        for ch in wanted:
+            if len(picked) >= limit:
+                return picked
+            if ch in done:
+                continue
+            hosts = [
+                c for c in usable
+                if c["word"] not in used_words and any(s == ch for _, s in c["_swappable"])
+            ]
+            if hosts:
+                fresh = [c for c in hosts if c["word"] not in recent_words]
+                if not fresh and not allow_recent:
+                    continue
+                host = random.choice(fresh or hosts)
+                idx = next(i for i, s in host["_swappable"] if s == ch)
+                entry = {**host, "_swappable": [(idx, ch)]}
+            else:
+                # 沒有任何詞語含這個字(或含它的詞這一輪已經用掉) → 單字出題
+                if ch in used_words or (ch in recent_words and not allow_recent):
+                    continue
+                info = char_info[ch]
+                entry = {
+                    "word": ch,
+                    "examples": info.get("examples", []),
+                    "lesson": info["lesson"],
+                    "lesson_title": info["lesson_title"],
+                    "_swappable": [(0, ch)],
+                }
+            used_words.add(entry["word"])
+            done.add(ch)
+            picked.append(entry)
+    return picked
+
+
 def _pick_variant(
     comp_info: dict,
     char_lookup: dict[str, list[str]],
@@ -351,6 +423,7 @@ def generate_article_with_errors(
     weighted_chars: dict[str, float] | None = None,
     recent_rounds: list[list[str]] | None = None,
     recent_variants: list[str] | None = None,
+    focus_chars: list[str] | None = None,
 ) -> dict:
     """
     Generate content with wrong characters from the selected lessons.
@@ -369,6 +442,7 @@ def generate_article_with_errors(
         if not swappable:
             continue
         usable.append({**comp, "_swappable": swappable})
+    range_chars = get_all_characters_in_range(start_lesson, end_lesson, grade_id)
 
     # 只選一課時,有詞語的題目只有 8～11 個,一次就要出 5～8 題,連做兩次一定
     # 撞在一起。這時把「沒被任何詞語收進來的生字」也拉進題庫——這些生字本來
@@ -376,7 +450,7 @@ def generate_article_with_errors(
     # 維持原本只用詞語的做法,上下文比較充足。
     if len(usable) < _MIN_POOL_FOR_ROTATION:
         covered = {ch for comp in usable for ch in comp["word"]}
-        for c in get_all_characters_in_range(start_lesson, end_lesson, grade_id):
+        for c in range_chars:
             if c["char"] in covered or not c["similar_wrong"]:
                 continue
             covered.add(c["char"])
@@ -396,7 +470,17 @@ def generate_article_with_errors(
     else:
         num_wrong = min(random.randint(5, 8), len(usable))
 
-    selected = _pick_words_with_rotation(usable, num_wrong, weighted_chars, recent_rounds)
+    # 還沒改對過的字最多佔一半的題目,剩下的照原本的輪替規則出,大關才不會
+    # 整篇都是同一課的字。
+    focus = _pick_focus_entries(
+        usable, range_chars, char_lookup, focus_chars, (num_wrong + 1) // 2, recent_rounds,
+    )
+    focus_words = {c["word"] for c in focus}
+    rest = [c for c in usable if c["word"] not in focus_words]
+    selected = focus + _pick_words_with_rotation(
+        rest, num_wrong - len(focus), weighted_chars, recent_rounds,
+    )
+    random.shuffle(selected)
     words = [comp["word"] for comp in selected]
     recent_variant_set = set(recent_variants or [])
 
@@ -443,21 +527,20 @@ def generate_article_with_errors(
             "lesson": lesson_num,
             "lesson_title": lesson_title,
             "word": word,
+            # replace(word, wrong_word, 1) 換掉的是第一個出現的 word,兩者一樣長,
+            # 所以錯字在句子裡的位置 = word 的位置 + 錯的是第幾個字。
+            "_pos_in_sentence": original_sentence.find(word) + _idx,
         })
 
     original_text = "\n".join(original_lines)
     display_text = "\n".join(display_lines)
 
-    # Calculate positions of wrong characters in display_text
+    # 錯字在整篇 display_text 裡的位置。不能用 display_sentence.find(wrong_char):
+    # 句子前面如果本來就有同一個字(「他在家裡，在見了」的第一個「在」),會指到
+    # 那個對的字,小朋友點真正的錯字反而被算成誤判。
     for i, info in enumerate(wrong_chars_info):
-        wrong_char = info["wrong_char"]
-        display_sentence = display_lines[i]
-        pos_in_sentence = display_sentence.find(wrong_char)
-        if pos_in_sentence >= 0:
-            global_pos = sum(len(display_lines[j]) + 1 for j in range(i)) + pos_in_sentence
-            info["position"] = global_pos
-        else:
-            info["position"] = -1
+        line_start = sum(len(display_lines[j]) + 1 for j in range(i))
+        info["position"] = line_start + info.pop("_pos_in_sentence")
 
     return {
         "original_text": original_text,
@@ -502,6 +585,9 @@ def get_lessons(grade_id: str = Query("grade4")):
             "title": ldata["title"],
             "character_count": len(ldata["characters"]),
             "characters": [c["char"] for c in ldata["characters"]],
+            # 有錯字候選、真的考得到的字。關卡地圖用它當「這一課要改對幾個字」
+            # 的分母;沒有候選的字(整份題庫 15 個)永遠不會出題,不能算進去。
+            "practice_characters": [c["char"] for c in ldata["characters"] if c["similar_wrong"]],
         })
     return {
         "semester": info["semester"],
@@ -525,7 +611,7 @@ def generate_article(req: GenerateArticleRequest):
 
     result = generate_article_with_errors(
         req.start_lesson, req.end_lesson, req.mode, req.grade_id, req.weighted_chars,
-        req.recent_rounds, req.recent_variants,
+        req.recent_rounds, req.recent_variants, req.focus_chars,
     )
     return result
 
