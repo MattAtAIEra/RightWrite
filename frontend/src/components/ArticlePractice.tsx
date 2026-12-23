@@ -31,8 +31,9 @@ interface Props {
 
 /**
  * 按了「交卷」之後，最多等還在辨識的字這麼久（毫秒）。
- * 寫對的字大約 4 秒有結果；寫錯的字後端會再複核一次，通常 10～20 秒；
- * 亂畫的筆跡在正式站量到過 60 秒。不設上限的話，小朋友會一直卡在等待畫面。
+ * 2026-12-23 在正式站用電腦楷體字量到的時間：寫對的字 2～4 秒；寫成另一個字
+ * （「晴」寫成「睛」）7～8 秒，因為後端會再複核一次；亂畫的筆跡 60 秒。
+ * 不設上限的話，亂畫之後按交卷，小朋友會卡在等待畫面一分鐘。
  */
 const FINISH_WAIT_MS = 20_000;
 
@@ -326,8 +327,8 @@ export default function ArticlePractice({
     for (const wc of article.wrong_chars) {
       if (resultsRef.current.has(wc.position)) continue;
       // 等到上限還沒有結果的字：小朋友有找到它，所以不是「沒找到」；但算成沒改對。
-      // 寫對的字辨識第一段幾秒就回來，拖這麼久的幾乎都是第一段已經讀成別的字、
-      // 正在複核。當成寫對的話，亂畫一筆再馬上交卷就能過關。
+      // 寫對的字幾秒就有結果，寫成別的字也只要 7～8 秒；拖過上限的是亂畫這類
+      // 讀不出來的筆跡。當成寫對的話，亂畫一筆再馬上交卷就能過關。
       const late = timedOut ? stillWaiting.get(wc.position) : undefined;
       allResults.push({
         wrongChar: wc.wrong_char,
