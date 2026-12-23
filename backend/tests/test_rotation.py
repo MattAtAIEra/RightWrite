@@ -137,7 +137,9 @@ def test_generated_wrong_chars_sound_like_the_correct_ones():
 
     random.seed(13)
     tiers = []
-    for lesson in range(1, 13):
+    # 每一課出 5 次(約 360 題)。只出 1 次時只有 72 題,同音的比例長期是 85% 左右,
+    # 72 題的抽樣誤差就會讓它偶爾掉到 80% 以下,和出題規則有沒有壞掉無關。
+    for lesson in list(range(1, 13)) * 5:
         result = generate_article_with_errors(lesson, lesson, "sentence", "115_1_4_kangxuan")
         tiers += [
             _sound_tier(wc["correct_char"], wc["wrong_char"]) for wc in result["wrong_chars"]

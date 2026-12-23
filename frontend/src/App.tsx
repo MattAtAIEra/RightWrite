@@ -11,6 +11,8 @@ import type { StampAward } from "./rewards/types";
 import { purgeOlderThanFourMonths } from "./storage/imageStore";
 import BookPicker from "./journey/BookPicker";
 import JourneyHome from "./journey/JourneyHome";
+import Sheet from "./journey/Sheet";
+import { dailyLimitHit } from "./journey/dailyLimit";
 import { CustomRangeSheet, SettingsSheet } from "./journey/SettingsSheet";
 import { missingOf, nextStop, type Journey } from "./journey/progress";
 import { percentOf, scoreOf } from "./journey/score";
@@ -41,7 +43,7 @@ function Shell() {
 
   const [firstTime, setFirstTime] = useState(() => !hasPickedBook());
   const [stage, setStage] = useState<AppStage>(() => (hasPickedBook() ? "home" : "book"));
-  const [sheet, setSheet] = useState<"settings" | "custom" | null>(null);
+  const [sheet, setSheet] = useState<"settings" | "custom" | "limit" | null>(null);
   const [target, setTarget] = useState<PlayTarget | null>(null);
   const [playKey, setPlayKey] = useState(0);
   const [results, setResults] = useState<AnswerResult[]>([]);
@@ -74,6 +76,11 @@ function Shell() {
   };
 
   const play = (t: PlayTarget) => {
+    // 今天的辨識次數已經用完：進關卡也沒辦法看他寫的字，先說明，不白跑一趟
+    if (dailyLimitHit()) {
+      setSheet("limit");
+      return;
+    }
     setTarget(t);
     setPlayKey((k) => k + 1);
     leaveHome("practice");
@@ -128,6 +135,7 @@ function Shell() {
           onOpenCustom={() => setSheet("custom")}
           onOpenDashboard={() => leaveHome("dashboard")}
           onOpenStampBook={() => leaveHome("stampbook")}
+          limitHit={dailyLimitHit()}
         />
       )}
 
@@ -163,6 +171,20 @@ function Shell() {
       {view === "stampbook" && <StampBook onBack={goHome} />}
 
       <SettingsSheet open={sheet === "settings"} onClose={() => setSheet(null)} />
+      <Sheet
+        open={sheet === "limit"}
+        title="今天的辨識次數用完了"
+        onClose={() => setSheet(null)}
+        footer={
+          <button type="button" className="rw-btn primary big" onClick={() => setSheet(null)}>
+            知道了
+          </button>
+        }
+      >
+        <p className="rw-sheet-lead">
+          每天能看的手寫字有上限，今天的已經用完了。明天再來闖關，過關的紀錄和改對的字都還在。
+        </p>
+      </Sheet>
       <CustomRangeSheet
         open={sheet === "custom"}
         lessons={book.lessons}

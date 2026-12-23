@@ -352,13 +352,14 @@ export default function ResultView({
       )}
 
       <div className="rw-result-actions">
-        {passed && next ? (
+        {/* 自己選範圍的練習不是地圖上的關卡，沒有「下一關」 */}
+        {onMap && passed && next ? (
           <>
             <button type="button" className="rw-btn primary big" onClick={onNext}>
               下一關：{next.name}
             </button>
             <button type="button" className="rw-btn" onClick={onRetry}>
-              {perfect || !onMap ? "再玩一次這一關" : "再挑戰一次，拿「優」"}
+              {perfect ? "再玩一次這一關" : "再挑戰一次，拿「優」"}
             </button>
           </>
         ) : (

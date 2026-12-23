@@ -199,3 +199,19 @@ describe("沒開個人化記錄時存在 localStorage", () => {
     expect(j.chars.size).toBe(0);
   });
 });
+
+describe("今天的辨識次數用完了沒有", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("記下之後當天都算用完，台北時間過了半夜就失效", async () => {
+    const { dailyLimitHit, markDailyLimitHit, taipeiDay } = await import("../dailyLimit");
+    // UTC 15:59 是台北 23:59；UTC 16:00 是台北隔天 00:00
+    const lateNight = new Date("2026-12-23T15:59:00Z");
+    expect(taipeiDay(lateNight)).toBe("2026-12-23");
+    expect(dailyLimitHit(lateNight)).toBe(false);
+    markDailyLimitHit(lateNight);
+    expect(dailyLimitHit(new Date("2026-12-23T15:59:59Z"))).toBe(true);
+    expect(dailyLimitHit(new Date("2026-12-23T16:00:00Z"))).toBe(false);
+    expect(taipeiDay(new Date("2026-12-23T16:00:00Z"))).toBe("2026-12-24");
+  });
+});

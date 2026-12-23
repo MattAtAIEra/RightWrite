@@ -26,6 +26,8 @@ interface Props {
   onOpenCustom: () => void;
   onOpenDashboard: () => void;
   onOpenStampBook: () => void;
+  /** 今天的手寫辨識次數已經用完（見 dailyLimit.ts） */
+  limitHit: boolean;
 }
 
 /** 評等印章：過關才有；還沒過關是一個等著蓋章的空格 */
@@ -65,6 +67,7 @@ export default function JourneyHome({
   onOpenCustom,
   onOpenDashboard,
   onOpenStampBook,
+  limitHit,
 }: Props) {
   const personalization = usePersonalization();
   const needsProfile = personalization.enabled && !personalization.activeProfile;
@@ -160,6 +163,12 @@ export default function JourneyHome({
       {needsProfile && (
         <p className="rw-notice inline" role="status">
           先選一位小朋友，或按「新增」加一位，再開始闖關。
+        </p>
+      )}
+
+      {limitHit && (
+        <p className="rw-notice inline" role="status">
+          今天的辨識次數用完了，明天再來闖關。過關的紀錄都還在。
         </p>
       )}
 

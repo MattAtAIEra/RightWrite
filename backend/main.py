@@ -214,6 +214,97 @@ def _plain_sentence(word: str) -> str:
     return random.choice(pool).format(word)
 
 
+_GRADE_ORDER = ["一年級", "二年級", "三年級", "四年級", "五年級", "六年級"]
+
+
+def _is_sentence(text: str) -> bool:
+    """例句資料裡混了不是句子的東西:數字或括號開頭的是辭典式的釋義
+    (「3.省、縣等自治單位。」),中間有換行的是好幾條釋義黏在一起(5,636 筆例句
+    裡分別有 603 筆和 176 筆)。換行還會讓一題變成兩行,畫面上多出一個編號。"""
+    return "\n" not in text and not re.match(r"\s*[\d（(]", text)
+
+
+def _usable_example(sentence: str) -> bool:
+    """別的詞語的例句能不能借來當題目:要是句子,而且不能太短(沒有上下文)
+    或太長(小朋友讀不完)。"""
+    return _is_sentence(sentence) and 6 <= len(sentence) <= 40
+
+
+@lru_cache(maxsize=None)
+def _example_sentences_up_to(grade_label: str) -> tuple[str, ...]:
+    """這個年級和更低年級的課本(三個版本、每個學期)裡所有可用的例句。
+
+    只往低年級找:高年級的例句生字太多,低年級的小朋友讀不懂,也就當不了上下文。
+    認不得的年級(資料缺欄位)當成一年級,寧可找不到也不要拿太難的句子。
+    """
+    limit = _GRADE_ORDER.index(grade_label) if grade_label in _GRADE_ORDER else 0
+    found: set[str] = set()
+    for gid, info in get_grade_registry().items():
+        grade = info.get("grade")
+        if grade not in _GRADE_ORDER or _GRADE_ORDER.index(grade) > limit:
+            continue
+        for lesson in get_vocab_data(gid).values():
+            for item in list(lesson["characters"]) + list(lesson.get("compounds", [])):
+                found.update(ex for ex in item.get("examples", []) if _usable_example(ex))
+    return tuple(sorted(found))
+
+
+def _context_sentence(comp: dict, grade_id: str) -> str | None:
+    """Gemini 造不出句子時,替一題找一個「看得出哪個字錯了」的句子;找不到回 None。
+
+    - 這一題自己的課本例句最好。
+    - 詞語(兩個字以上)沒有例句也沒關係:詞語本身就是上下文,「放情」看得出
+      該是「放晴」,套固定句型就可以。
+    - 單獨一個字不行:「他把朵字寫錯了」完全看不出原本是哪個字。改找同年級或
+      低年級課本裡含有這個字的例句;連這種句子都沒有,就回 None,這一題不出。
+    """
+    word = comp["word"]
+    own = [ex for ex in comp.get("examples", []) if word in ex and _is_sentence(ex)]
+    if own:
+        return random.choice(own)
+    if len(word) > 1:
+        return _plain_sentence(word)
+    grade = get_grade_info(grade_id).get("grade", "")
+    borrowed = [ex for ex in _example_sentences_up_to(grade) if word in ex]
+    return random.choice(borrowed) if borrowed else None
+
+
+def _sentences_without_gemini(
+    selected: list[dict], usable: list[dict], grade_id: str,
+) -> tuple[list[dict], list[str]]:
+    """Gemini 造句失敗時用的題目和句子。
+
+    找不到上下文的題目(單獨一個字、又沒有任何課本例句)會被拿掉,改用範圍裡
+    還沒選到、而且有上下文的題目補回來,補不滿就少出幾題。少幾題比出一題
+    小朋友不可能答對的題目好:答不出來的字會一直留在「還沒改對」的名單裡,
+    下一次又被優先考,關卡就永遠過不了。
+    整個範圍連一題都湊不出來時才退回固定句型,至少不會回一篇空的文章。
+    """
+    kept: list[dict] = []
+    sentences: list[str] = []
+    for comp in selected:
+        sentence = _context_sentence(comp, grade_id)
+        if sentence is not None:
+            kept.append(comp)
+            sentences.append(sentence)
+    missing = len(selected) - len(kept)
+    if missing:
+        chosen = {c["word"] for c in selected}
+        spare = [c for c in usable if c["word"] not in chosen]
+        random.shuffle(spare)
+        for comp in spare:
+            if missing == 0:
+                break
+            sentence = _context_sentence(comp, grade_id)
+            if sentence is not None:
+                kept.append(comp)
+                sentences.append(sentence)
+                missing -= 1
+    if not kept:
+        return selected, [_plain_sentence(c["word"]) for c in selected]
+    return kept, sentences
+
+
 def _pick_words_with_rotation(
     usable: list[dict],
     num_wrong: int,
@@ -489,11 +580,8 @@ def generate_article_with_errors(
         sentences = _generate_sentences_with_gemini(words)
     except Exception as e:
         logger.error("Gemini sentence generation failed: %s", e)
-        # Fallback: use pre-existing example sentences
-        sentences = []
-        for comp in selected:
-            examples = [ex for ex in comp.get("examples", []) if comp["word"] in ex]
-            sentences.append(random.choice(examples) if examples else _plain_sentence(comp["word"]))
+        # Fallback: 課本例句;單獨一個字又沒有例句可用的題目會被換掉
+        selected, sentences = _sentences_without_gemini(selected, usable, grade_id)
 
     wrong_chars_info = []
     original_lines = []
@@ -507,8 +595,7 @@ def generate_article_with_errors(
 
         # Verify the word appears in the sentence; fallback if not
         if word not in original_sentence:
-            examples = [ex for ex in comp_info.get("examples", []) if word in ex]
-            original_sentence = random.choice(examples) if examples else _plain_sentence(word)
+            original_sentence = _context_sentence(comp_info, grade_id) or _plain_sentence(word)
 
         # Pick which character is wrong and what it becomes — avoiding the
         # combinations this profile just saw, so a repeated word still reads new

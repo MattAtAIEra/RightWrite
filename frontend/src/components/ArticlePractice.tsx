@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { markDailyLimitHit } from "../journey/dailyLimit";
 import type { ArticleResponse, PracticeMode, WrongChar } from "../types";
 import { generateArticle, recognizeHandwriting, QuotaError } from "../api";
 import HandwritingCanvas from "./HandwritingCanvas";
@@ -146,6 +147,8 @@ export default function ArticlePractice({
   /** 今天的免費辨識次數用完了：這一關沒辦法公平地算分，所以整關不算（見下面的面板） */
   const hitDailyLimit = (err: QuotaError, charIndex: number) => {
     quotaHit.current = true;
+    // 429 才是「今天的次數用完」（403 是被當成自動化程式）；記下來，地圖今天會先說明
+    if (err.status === 429) markDailyLimitHit();
     setDailyLimitMessage(err.message);
     dropAnnotation(charIndex);
   };

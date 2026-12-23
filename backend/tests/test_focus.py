@@ -7,11 +7,16 @@ import random
 
 from fastapi.testclient import TestClient
 
+import main
+
 from main import _build_char_lookup, _pick_focus_entries, app, generate_article_with_errors
 
 
-def test_a_char_the_normal_rules_never_pick_shows_up_when_focused():
+def test_a_char_the_normal_rules_never_pick_shows_up_when_focused(monkeypatch):
     """真實資料:六下康軒第 6 課的「碧株鋁」照一般規則考不到。"""
+    # Gemini 正常造句時的保證。Gemini 失敗時,單獨一個字又沒有課本例句的題目
+    # (這裡的「鋁」)會被拿掉,那條路徑在 test_offline_sentences.py 測。
+    monkeypatch.setattr(main, "_generate_sentences_with_gemini", lambda words: [f"這一句裡有{w}。" for w in words])
     lookup = _build_char_lookup(6, 6, "6_kangxuan")
     targets = [ch for ch in "碧株鋁" if ch in lookup]
     assert targets, "題庫改了,換一課有考不到的字來測"
