@@ -1039,6 +1039,10 @@ body::before {
   /* 手寫時頁面不要跟著捲：標題、按鈕列、格子外的留白也包含在內，
      不是只有格子。另一層在 useBlockTouchScroll.ts */
   touch-action: none;
+  /* iPhone 長按會選取文字，手寫面板裡沒有要讓人複製的字 */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 .canvas-dialog {
   background: var(--card);
@@ -1115,6 +1119,34 @@ body::before {
   cursor: not-allowed;
   transform: none;
   box-shadow: none;
+}
+
+/* 手機橫放：畫面很矮，直排的話按鈕會掉到畫面外。改成格子在左、標題和按鈕在右，
+   格子盡量用滿高度（扣掉外圍留白 12px 和面板內距 14px，上下各一次，再加上邊框）。
+   選擇器多寫一層 .canvas-overlay，才會蓋過 journey.css 裡手寫板的樣式。 */
+@media (orientation: landscape) and (max-height: 560px) {
+  .canvas-overlay { padding: 12px; }
+  .canvas-overlay .canvas-dialog {
+    display: grid;
+    grid-template: "grid title" auto "grid buttons" 1fr / auto minmax(0, 188px); /* 標題剛好一行 */
+    column-gap: 18px;
+    width: auto;
+    max-width: 100%;
+    padding: 14px;
+  }
+  .canvas-overlay .writing-canvas {
+    grid-area: grid;
+    width: auto;
+    height: min(calc(100dvh - 54px), 400px);
+  }
+  .canvas-overlay .canvas-header { grid-area: title; margin: 6px 0 0; }
+  .canvas-overlay .canvas-actions {
+    grid-area: buttons;
+    flex-direction: column;
+    justify-content: flex-end;
+    margin-top: 10px;
+  }
+  .canvas-overlay .canvas-actions button { flex: none; }
 }
 
 /* =========================================================================
@@ -1406,6 +1438,9 @@ body::before {
   margin: -8px auto;
   padding: 16px;
   touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 .correction-canvas {
   display: block;

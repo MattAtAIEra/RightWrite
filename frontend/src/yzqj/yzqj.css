@@ -283,7 +283,13 @@ body[data-app="yzqj"] #root {
 
 /* 格子外圍 12px 也擋捲動：從格子邊緣外一點點起筆，頁面不會跟著捲。
    用 ::before 往外撐，格子的大小和位置都不變 */
-.grid-pad { position: relative; isolation: isolate; }
+.grid-pad {
+  position: relative;
+  isolation: isolate;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
 
 .grid-pad::before {
   content: "";

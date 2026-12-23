@@ -2,9 +2,9 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import HandwritingCanvas from "../HandwritingCanvas";
 
-/** 發一個可以取消的 touchmove，回傳它有沒有被 preventDefault()（被取消＝頁面不會捲） */
-function touchMoveIsBlocked(el: Element) {
-  const e = new Event("touchmove", { bubbles: true, cancelable: true });
+/** 發一個可以取消的觸控事件，回傳它有沒有被 preventDefault()（被取消＝瀏覽器不做預設動作） */
+function isBlocked(type: "touchstart" | "touchmove", el: Element) {
+  const e = new Event(type, { bubbles: true, cancelable: true });
   Object.assign(e, { touches: [{ clientX: 0, clientY: 0 }], changedTouches: [] });
   el.dispatchEvent(e);
   return e.defaultPrevented;
@@ -14,8 +14,14 @@ describe("HandwritingCanvas 手寫時頁面不捲動", () => {
   it("手指在格子、標題、按鈕列、面板留白滑動，都不讓瀏覽器捲頁面", () => {
     const { container } = render(<HandwritingCanvas onSubmit={vi.fn()} onCancel={vi.fn()} />);
     for (const sel of [".writing-canvas", ".canvas-header", ".canvas-actions", ".canvas-dialog", ".canvas-overlay"]) {
-      expect(touchMoveIsBlocked(container.querySelector(sel)!), sel).toBe(true);
+      expect(isBlocked("touchmove", container.querySelector(sel)!), sel).toBe(true);
     }
+  });
+
+  it("在格子上按住會擋掉 iPhone 的長按選字；按鈕上不擋，否則按鈕會按不到", () => {
+    const { container } = render(<HandwritingCanvas onSubmit={vi.fn()} onCancel={vi.fn()} />);
+    expect(isBlocked("touchstart", container.querySelector(".writing-canvas")!)).toBe(true);
+    expect(isBlocked("touchstart", container.querySelector(".btn-cancel")!)).toBe(false);
   });
 
   // jsdom 不會模擬「passive 監聽裡的 preventDefault() 無效」，所以直接檢查註冊方式：

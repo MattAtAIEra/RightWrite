@@ -90,15 +90,10 @@ export default function HandwritingCanvas({
     const canvas = canvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
-
-    if ("touches" in e) {
-      const touch = e.touches[0] || e.changedTouches[0];
-      return { x: touch.clientX - rect.left, y: touch.clientY - rect.top };
-    }
-    return {
-      x: (e as React.MouseEvent).clientX - rect.left,
-      y: (e as React.MouseEvent).clientY - rect.top,
-    };
+    const p = "touches" in e ? e.touches[0] || e.changedTouches[0] : e;
+    // 寫到一半把手機轉向，格子的顯示大小會變，畫布的解析度不變；乘上比例，筆跡才會在手指下面
+    const scale = canvas.width / (window.devicePixelRatio || 1) / rect.width;
+    return { x: (p.clientX - rect.left) * scale, y: (p.clientY - rect.top) * scale };
   };
 
   const startDraw = (e: React.MouseEvent | React.TouchEvent) => {
