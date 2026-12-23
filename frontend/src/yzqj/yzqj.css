@@ -281,6 +281,18 @@ body[data-app="yzqj"] #root {
 
 /* ----- 九宮格 ----- */
 
+/* 格子外圍 12px 也擋捲動：從格子邊緣外一點點起筆，頁面不會跟著捲。
+   用 ::before 往外撐，格子的大小和位置都不變 */
+.grid-pad { position: relative; isolation: isolate; }
+
+.grid-pad::before {
+  content: "";
+  position: absolute;
+  inset: -12px;
+  z-index: -1;
+  touch-action: none;
+}
+
 .grid-canvas {
   display: block;
   width: 100%;

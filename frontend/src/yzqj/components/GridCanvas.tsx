@@ -1,4 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from "react";
+import { useBlockTouchScroll } from "../../components/useBlockTouchScroll";
 import { drawGrid, drawStroke } from "./gridDrawing";
 
 export interface GridCanvasHandle {
@@ -27,6 +28,9 @@ const GridCanvas = forwardRef<GridCanvasHandle, Props>(function GridCanvas(
   ref
 ) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  // 寫字時頁面不要跟著捲。只擋格子和外圍一小圈：手機上「送出」要捲下去才看得到，其他地方要能捲
+  const padRef = useRef<HTMLDivElement>(null);
+  useBlockTouchScroll(padRef);
   const sizeRef = useRef(300);
   const drawingRef = useRef(false);
   const strokeIdRef = useRef(0);
@@ -185,17 +189,19 @@ const GridCanvas = forwardRef<GridCanvasHandle, Props>(function GridCanvas(
   );
 
   return (
-    <canvas
-      ref={canvasRef}
-      className={`grid-canvas${disabled ? " is-disabled" : ""}`}
-      onPointerDown={handleDown}
-      onPointerMove={handleMove}
-      onPointerUp={handleUp}
-      onPointerCancel={handleUp}
-      onPointerLeave={handleUp}
-      onLostPointerCapture={handleUp}
-      aria-label="九宮格書寫區"
-    />
+    <div className="grid-pad" ref={padRef}>
+      <canvas
+        ref={canvasRef}
+        className={`grid-canvas${disabled ? " is-disabled" : ""}`}
+        onPointerDown={handleDown}
+        onPointerMove={handleMove}
+        onPointerUp={handleUp}
+        onPointerCancel={handleUp}
+        onPointerLeave={handleUp}
+        onLostPointerCapture={handleUp}
+        aria-label="九宮格書寫區"
+      />
+    </div>
   );
 });
 
