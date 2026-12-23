@@ -1,4 +1,5 @@
 import { useRef, useState, useEffect, useCallback } from "react";
+import { useBlockTouchScroll } from "./useBlockTouchScroll";
 
 interface Props {
   onSubmit: (imageData: string, drawnChar: string) => void;
@@ -44,6 +45,9 @@ export default function HandwritingCanvas({
   onCancel,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  // 整個面板都不讓頁面捲動，不只格子：小朋友起筆常常落在格子邊緣外面一點點
+  const overlayRef = useRef<HTMLDivElement>(null);
+  useBlockTouchScroll(overlayRef);
   const [isDrawing, setIsDrawing] = useState(false);
   const [hasDrawn, setHasDrawn] = useState(false);
 
@@ -98,7 +102,7 @@ export default function HandwritingCanvas({
   };
 
   const startDraw = (e: React.MouseEvent | React.TouchEvent) => {
-    e.preventDefault();
+    if (!("touches" in e)) e.preventDefault(); // 觸控的捲動由 useBlockTouchScroll 擋
     const pos = getPos(e);
     if (!pos) return;
     const ctx = getCtx();
@@ -116,7 +120,6 @@ export default function HandwritingCanvas({
   };
 
   const draw = (e: React.MouseEvent | React.TouchEvent) => {
-    e.preventDefault();
     if (!isDrawing) return;
     const pos = getPos(e);
     if (!pos) return;
@@ -148,7 +151,7 @@ export default function HandwritingCanvas({
   };
 
   return (
-    <div className="canvas-overlay" onClick={onCancel}>
+    <div className="canvas-overlay" ref={overlayRef} onClick={onCancel}>
       <div className="canvas-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="canvas-header">
           <span>請寫出你認為正確的字</span>

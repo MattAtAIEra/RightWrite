@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import type { AnswerResult } from "./ArticlePractice";
+import { useBlockTouchScroll } from "./useBlockTouchScroll";
 import { recognizeHandwriting, QuotaError } from "../api";
 import StampSeal from "../rewards/StampSeal";
 import { STAMP_LABELS, type StampAward } from "../rewards/types";
@@ -62,6 +63,9 @@ function StampCelebration({ award, onClose }: { award: StampAward; onClose: () =
 /** Inline practice canvas for 訂正 — write the correct char, then validate via recognition API */
 function CorrectionCanvas({ correctChar, onClose }: { correctChar: string; onClose: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  // 只擋格子和它外圍的一小圈：這塊練習板在可以捲動的結果頁裡，其他地方要照常能捲
+  const padRef = useRef<HTMLDivElement>(null);
+  useBlockTouchScroll(padRef);
   const [isDrawing, setIsDrawing] = useState(false);
   const [hasDrawn, setHasDrawn] = useState(false);
   const [verifying, setVerifying] = useState(false);
@@ -107,7 +111,7 @@ function CorrectionCanvas({ correctChar, onClose }: { correctChar: string; onClo
   };
 
   const startDraw = (e: React.MouseEvent | React.TouchEvent) => {
-    e.preventDefault();
+    if (!("touches" in e)) e.preventDefault(); // 觸控的捲動由 useBlockTouchScroll 擋
     const pos = getPos(e);
     if (!pos) return;
     const ctx = canvasRef.current?.getContext("2d");
@@ -124,7 +128,6 @@ function CorrectionCanvas({ correctChar, onClose }: { correctChar: string; onClo
   };
 
   const draw = (e: React.MouseEvent | React.TouchEvent) => {
-    e.preventDefault();
     if (!isDrawing) return;
     const pos = getPos(e);
     if (!pos) return;
@@ -167,17 +170,19 @@ function CorrectionCanvas({ correctChar, onClose }: { correctChar: string; onClo
         <button className="correction-close" onClick={onClose}>關閉</button>
       </div>
       <p className="correction-tip">一筆一筆慢慢寫，寫得太潦草會看不出來。</p>
-      <canvas
-        ref={canvasRef}
-        className="correction-canvas"
-        onMouseDown={startDraw}
-        onMouseMove={draw}
-        onMouseUp={endDraw}
-        onMouseLeave={endDraw}
-        onTouchStart={startDraw}
-        onTouchMove={draw}
-        onTouchEnd={endDraw}
-      />
+      <div className="correction-pad" ref={padRef}>
+        <canvas
+          ref={canvasRef}
+          className="correction-canvas"
+          onMouseDown={startDraw}
+          onMouseMove={draw}
+          onMouseUp={endDraw}
+          onMouseLeave={endDraw}
+          onTouchStart={startDraw}
+          onTouchMove={draw}
+          onTouchEnd={endDraw}
+        />
+      </div>
       <div className="correction-actions">
         <button className="correction-clear" onClick={handleClear}>清除重寫</button>
         <button
