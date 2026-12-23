@@ -29,6 +29,13 @@ interface Props {
   onBack: () => void;
 }
 
+/**
+ * 按了「交卷」之後，最多等還在辨識的字這麼久（毫秒）。
+ * 寫對的字大約 4 秒有結果；寫錯的字後端會再複核一次，通常 10～20 秒；
+ * 亂畫的筆跡在正式站量到過 60 秒。不設上限的話，小朋友會一直卡在等待畫面。
+ */
+const FINISH_WAIT_MS = 20_000;
+
 export interface AnswerResult {
   wrongChar: string;
   correctChar: string;
@@ -303,8 +310,12 @@ export default function ArticlePractice({
     if (finishing) return;
     setConfirmOpen(false);
     setFinishing(true);
-    // 等還在辨識的字都有結果再算分
-    await Promise.allSettled([...inFlight.current]);
+    // 等還在辨識的字都有結果再算分，但最多等 FINISH_WAIT_MS。
+    const stillWaiting = new Map([...annotations].filter(([, a]) => a.pending));
+    const timedOut = await Promise.race([
+      Promise.allSettled([...inFlight.current]).then(() => false),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(true), FINISH_WAIT_MS)),
+    ]);
     if (quotaHit.current) {
       setFinishing(false);
       return; // 額度用完的面板已經打開，這一關不算分
@@ -314,16 +325,21 @@ export default function ArticlePractice({
     // Mark unfound wrong chars as missed
     for (const wc of article.wrong_chars) {
       if (resultsRef.current.has(wc.position)) continue;
+      // 等到上限還沒有結果的字：小朋友有找到它，所以不是「沒找到」；但算成沒改對。
+      // 寫對的字辨識第一段幾秒就回來，拖這麼久的幾乎都是第一段已經讀成別的字、
+      // 正在複核。當成寫對的話，亂畫一筆再馬上交卷就能過關。
+      const late = timedOut ? stillWaiting.get(wc.position) : undefined;
       allResults.push({
         wrongChar: wc.wrong_char,
         correctChar: wc.correct_char,
-        userAnswer: "",
+        userAnswer: late ? "？" : "",
         isCorrect: false,
         lesson: wc.lesson,
         lessonTitle: wc.lesson_title,
         word: wc.word,
         gradeId,
-        type: "missed",
+        type: late ? "found_wrong" : "missed",
+        imageData: late?.imageData,
       });
     }
 
